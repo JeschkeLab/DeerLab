@@ -1247,27 +1247,37 @@ class Penalty():
         weightopt : scalar 
             Optimized penalty weight.
         """
+        # Fits evaluated during the search, by penalty weight
+        fits = {}
+        def fitfcn_stored(weight):
+            fits[weight] = fitfcn(weight)
+            return fits[weight]
+
         if not self.weight.frozen:
             # Extract optimization range from model penalty
             searchrange = np.array([np.log10(self.weight.lb), np.log10(self.weight.ub)])
             searchrange[np.isinf(searchrange)] = 20
             # Construct the selection functional
-            selectionFunctional = lambda log10weight: self.selectionfcn(fitfcn,y,sigma,log10weight)
+            selectionFunctional = lambda log10weight: self.selectionfcn(fitfcn_stored,y,sigma,log10weight)
 
             # Minimization of the selection functional
             log10optweight = fminbound(selectionFunctional,*searchrange, xtol=0.1)
 
             # Logscale -> linear-scale
             optweight = 10**log10optweight
-        else: 
+        else:
             optweight = self.weight.value
-            self._weight_value = optweight
+        self._weight_value = optweight
 
         # Update optimized value to object
         self.optweight = optweight
 
-        # Get the fit result
-        fitresult = fitfcn(optweight)
+        # Get the fit result: the search has already evaluated the optimum (fminbound returns
+        # the best point it evaluated), otherwise run the fit
+        if optweight in fits:
+            fitresult = fits[optweight]
+        else:
+            fitresult = fitfcn(optweight)
 
         return fitresult,optweight
     #--------------------------------------------------------------------------

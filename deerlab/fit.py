@@ -469,17 +469,22 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
 
     # Prepare the separable non-linear least-squares solver
     Amodel_fcn = lambda param: model.nonlinmodel(*constants,*param)
-    fitfcn = lambda y,penweights: snlls(y, Amodel_fcn, par0, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights, 
+    def fitfcn(y,penweights):
+        result = snlls(y, Amodel_fcn, par0, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights,
                                                 subsets=ysubsets, lin_frozen=linfrozen, nonlin_frozen=nonlinfrozen,
                                                 regparam=regparam, reg=reg, regparamrange=regparamrange, noiselvl=noiselvl,
-                                                extrapenalty=extrapenalties(penweights), modeluq=True, **kwargs)        
+                                                extrapenalty=extrapenalties(penweights), modeluq=True, **kwargs)
+        # Keep the penalty weights this fit was run with
+        result._penweights = penweights
+        return result
 
     # Prepare outer optimization of the penalty weights, if necessary
     fitfcn = _outerOptimization(fitfcn,penalties,sigmas)
 
     # Run the fitting algorithm 
     fitresults = fitfcn(y)
-    penweights = [penalty._weight_value for penalty in penalties]
+    # Penalty weights of the returned fit
+    penweights = list(fitresults._penweights) if len(penalties)>0 else []
 
     # If requested, perform a bootstrap analysis
     if bootstrap>0: 
