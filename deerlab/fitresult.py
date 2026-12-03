@@ -4,6 +4,7 @@ import inspect
 import matplotlib.pyplot as plt
 import difflib
 from deerlab.classes import UQResult
+from deerlab.utils import Jacobian
 from deerlab.model import Model
 
 
@@ -249,8 +250,27 @@ class FitResult(dict):
             modelparam, fitparams, fitparam_idx = self._extract_params_from_function(model)
 
 
+        response = lambda param: model(*constants,*[param[s] for s in fitparam_idx])
+
+        jacobian = None
+        paramuq = self.paramUncert
+        if paramuq.type=='moment':
+            # Finite differences only over the parameters used by the model, the rest give zero columns
+            used = np.unique(np.concatenate([np.atleast_1d(s) for s in fitparam_idx]).astype(int))
+            iscomplex = np.iscomplexobj(response(paramuq.mean))
+            def response_used(param_used):
+                param = np.array(paramuq.mean, dtype=float)
+                param[used] = param_used
+                y = np.atleast_1d(response(param))
+                return np.concatenate([y.real,y.imag]) if iscomplex else y
+            Jused = Jacobian(response_used, paramuq.mean[used], paramuq.lb[used], paramuq.ub[used])
+            if iscomplex:
+                Jused = Jused[:Jused.shape[0]//2] + 1j*Jused[Jused.shape[0]//2:]
+            jacobian = np.zeros((Jused.shape[0],len(paramuq.mean)),dtype=Jused.dtype)
+            jacobian[:,used] = Jused
+
         # Propagate the uncertainty from that subset to the model
-        modeluq = self.paramUncert.propagate(lambda param: model(*constants,*[param[s] for s in fitparam_idx]),lb,ub,samples)
+        modeluq = paramuq.propagate(response,lb,ub,samples,jacobian=jacobian)
         return modeluq
     
 

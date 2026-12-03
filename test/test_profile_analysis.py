@@ -46,6 +46,15 @@ def test_basics(model, mock_data):
 # ======================================================================
 
 # ======================================================================
+def test_confidence_intervals(model, mock_data):
+    "Check that confidence intervals can be computed from the profiles and contain the true values"
+    profuq = profile_analysis(model,mock_data,samples=10,noiselvl=noiselvl)
+    for parameter,truth in [('mean',3),('std',0.2)]:
+        ci = profuq[parameter].ci(95)
+        assert np.shape(ci)==(2,) and ci[0] <= truth <= ci[1]
+# ======================================================================
+
+# ======================================================================
 def test_globalmodel(model, mock_data):
     "Check the profiling works with multiple datasets"
     model = merge(model,model)
