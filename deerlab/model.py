@@ -4,7 +4,6 @@
 # Copyright(c) 2019-2023: Luis Fabregas, Stefan Stoll and other contributors.
 
 import numpy as np
-from scipy.sparse import block_diag
 from scipy.optimize import fminbound
 from deerlab.classes import UQResult
 from deerlab.bootstrap_analysis import bootstrap_analysis
@@ -1350,7 +1349,45 @@ def _aresame(obj1,obj2):
 # ---------------------------------------------------------------------
 
 # ---------------------------------------------------------------------
-def _linked_model_with_constants(nonlinfcn,mapping,constantsInfo,linear_reduce_idx,*inputargs):
+def _linear_reduction(linear_reduce_idx,Nlin):
+    """
+    (Private function)
+
+    Precomputes how the columns of the design matrix are combined after linking linear parameters.
+
+    Parameters
+    ----------
+    linear_reduce_idx : list
+        List of lists with the indices of the columns to be summed together, one list per column of the output.
+    Nlin : int
+        Number of columns of the design matrix before linking.
+
+    Returns
+    -------
+    reduction : tuple or None
+        ``None`` if there are no linear parameters, ``('identity',)`` if the columns are unchanged,
+        ``('permute', order)`` if they are only reordered, and ``('sum', first, rest)`` otherwise.
+        ``first`` holds the first column of each group, and ``rest`` one ``(groups, columns)`` pair
+        per further position within the groups, with the columns to add to those groups.
+    """
+    if len(linear_reduce_idx)==0:
+        return None
+    order = np.concatenate([np.atleast_1d(idx) for idx in linear_reduce_idx]).astype(int)
+    sizes = np.array([len(idx) for idx in linear_reduce_idx])
+    if np.all(sizes==1):
+        if len(order)==Nlin and np.array_equal(order,np.arange(Nlin)):
+            return ('identity',)
+        return ('permute',order)
+    first = np.array([idx[0] for idx in linear_reduce_idx],dtype=int)
+    rest = []
+    for k in range(1,np.max(sizes)):
+        groups = np.where(sizes>k)[0]
+        columns = np.array([linear_reduce_idx[g][k] for g in groups],dtype=int)
+        rest.append((groups,columns))
+    return ('sum',first,rest)
+# ---------------------------------------------------------------------
+
+def _linked_model_with_constants(nonlinfcn,mapping,constantsInfo,linear_reduction,*inputargs):
     """
     (Private function)
 
@@ -1367,8 +1404,8 @@ def _linked_model_with_constants(nonlinfcn,mapping,constantsInfo,linear_reduce_i
     constantsInfo : list
         List of dictionaries with information on the constants in the function.
     
-    linear_reduce_idx : list
-        List of arrays with the indices of the model response to be summed together.
+    linear_reduction : tuple or None
+        How the columns of the model response are combined, as returned by ``_linear_reduction``.
 
     Returns
     -------
@@ -1394,10 +1431,21 @@ def _linked_model_with_constants(nonlinfcn,mapping,constantsInfo,linear_reduce_i
     if isinstance(A,tuple): return A
     # Make a matrix if model function returns a vector
     if len(A.shape)<2: A = np.expand_dims(A,1)
-    # Sum the output matrix along the columns specified in the linear_reduce_idx array
-    if len(linear_reduce_idx)==0: return A
-    Amapped = np.vstack([np.sum(np.atleast_2d(A[:,idx]),axis=1) for idx in linear_reduce_idx]).T
-    return Amapped
+    # Combine the columns of the output matrix corresponding to linked linear parameters
+    # Returned as column-major order
+    if linear_reduction is None:
+        return A
+    if linear_reduction[0]=='identity':
+        return np.asfortranarray(A)
+    if linear_reduction[0]=='permute':
+        return np.asfortranarray(A[:,linear_reduction[1]])
+    # Sum the columns of each group, adding them in the order they are listed
+    _,first,rest = linear_reduction
+    AT = A.T
+    Amapped = AT[first]
+    for groups,columns in rest:
+        Amapped[groups] += AT[columns]
+    return Amapped.T
 # ---------------------------------------------------------------------
 
 # ==============================================================================
@@ -1555,9 +1603,10 @@ def link(model,**links):
         # Monkey-patch the evaluation function         
         nonlinfcn = model.nonlinmodel
         linear_reduce_idx = [np.where(mapping_linear==n)[0].tolist() for n in np.unique(mapping_linear) ]
+        linear_reduction = _linear_reduction(linear_reduce_idx,len(mapping_linear))
 
         # Redefine the non-linear part of the model function
-        model.nonlinmodel = partial(_linked_model_with_constants,nonlinfcn,mapping,model._constantsInfo,linear_reduce_idx)
+        model.nonlinmodel = partial(_linked_model_with_constants,nonlinfcn,mapping,model._constantsInfo,linear_reduction)
 
         # Return the updated model with the linked parameters
         return model
@@ -1673,7 +1722,15 @@ def _combined_nonlinmodel(mode,nonlinfcns,Nlins,Nconst,arelinear,const_subsets,s
 
     # Merge or concatenate the output of the submodels
     if mode=='merge':
-        Anonlin_full = block_diag(Amatrices).toarray()
+        # Block-diagonal matrix, filled into a preallocated dense array
+        Nrows = [np.shape(A)[0] for A in Amatrices]
+        Ncols = [np.shape(A)[1] for A in Amatrices]
+        Anonlin_full = np.zeros((sum(Nrows),sum(Ncols)),dtype=np.result_type(*Amatrices))
+        row,col = 0,0
+        for Amatrix,Nrow,Ncol in zip(Amatrices,Nrows,Ncols):
+            Anonlin_full[row:row+Nrow,col:col+Ncol] = Amatrix
+            row += Nrow
+            col += Ncol
 
         # If all submodels are non-linear, sum the output matrices
         if not any(arelinear):
