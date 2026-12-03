@@ -61,8 +61,9 @@ def data_4pdeer():
     t = np.linspace(0.1, 3.8, 250)  # μs
     r = np.linspace(2, 6, 150)  # nm
     experiment = dl.ex_4pdeer(tau1, tau2, pathways=[1])
-    V = _simulate(t, r, experiment, mod=0.35, reftime=tau1, conc=30)
-    return dict(t=t, r=r, V=V, tau1=tau1, tau2=tau2)
+    truth = dict(mod=0.35, reftime=tau1, conc=30)
+    V = _simulate(t, r, experiment, **truth)
+    return dict(t=t, r=r, V=V, tau1=tau1, tau2=tau2, truth=truth)
 
 @pytest.fixture(scope='session')
 def data_4pdeer_3pathways():

@@ -18,6 +18,7 @@ This is implemented using [`pytest-benchmark`](https://pytest-benchmark.readthed
 | `fit` | Compactness criterion (4pDEER) | `bench_fitting.py` |
 | `bootstrap` | Bootstrapped 4pDEER (1 core) | `bench_bootstrap.py` |
 | `bootstrap` | Bootstrapped 4pDEER (4 cores) | `bench_bootstrap.py` |
+| `bootstrap` | Profile-likelihood analysis of 4pDEER (10 grid points per non-linear parameter) | `bench_bootstrap.py` |
 
 Planned: multivariate (three-spin) 4pDEER.
 
