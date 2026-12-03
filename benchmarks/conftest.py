@@ -21,10 +21,15 @@ seed = 1
 
 
 def clear_caches():
-    "Clear DeerLab's memoized kernels, such that each benchmark round starts cold, as a fresh script would"
+    """
+    Clear DeerLab's memoized kernels, such that each benchmark round starts cold, as a fresh script would,
+    and seed NumPy's global random generator, such that analyses that draw random numbers (e.g. the
+    bootstrap resampling) are reproducible.
+    """
     for obj in vars(deerlab.dipolarkernel).values():
         if callable(getattr(obj, 'cache_clear', None)):
             obj.cache_clear()
+    np.random.seed(seed)
 
 
 def run_cold(benchmark, func, rounds=5, warmup_rounds=1):
