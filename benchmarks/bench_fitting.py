@@ -1,0 +1,121 @@
+"""
+Benchmarks of routine non-parametric fits of two-spin dipolar signals.
+"""
+import pytest
+import deerlab as dl
+from conftest import run_cold, overlap
+
+
+# ======================================================================
+@pytest.mark.benchmark(group='fit')
+def test_4pdeer_single_pathway(benchmark, data_4pdeer):
+    "4-pulse DEER, single pathway, Tikhonov regularization"
+    d = data_4pdeer
+
+    def analysis():
+        experiment = dl.ex_4pdeer(d['tau1'], d['tau2'], pathways=[1])
+        Vmodel = dl.dipolarmodel(d['t'], d['r'], experiment=experiment)
+        return dl.fit(Vmodel, d['V'])
+
+    results = run_cold(benchmark, analysis)
+
+    assert overlap(d['r'], results.P) > 0.9
+
+# ======================================================================
+
+@pytest.mark.benchmark(group='fit')
+def test_4pdeer_single_pathway_qp(benchmark, data_4pdeer):
+    "4-pulse DEER, single pathway, Tikhonov regularization with quadprog as non-negative least-squares solver"
+    d = data_4pdeer
+
+    def analysis():
+        experiment = dl.ex_4pdeer(d['tau1'], d['tau2'], pathways=[1])
+        Vmodel = dl.dipolarmodel(d['t'], d['r'], experiment=experiment)
+        return dl.fit(Vmodel, d['V'],nnlsSolver='qp')
+
+    results = run_cold(benchmark, analysis)
+
+    assert overlap(d['r'], results.P) > 0.9
+# ======================================================================
+
+@pytest.mark.benchmark(group='fit')
+def test_4pdeer_single_pathway_long(benchmark, data_4pdeer_long):
+    "4-pulse DEER, single pathway, Tikhonov regularization, long evolution time"
+    d = data_4pdeer_long
+
+    def analysis():
+        experiment = dl.ex_4pdeer(d['tau1'], d['tau2'], pathways=[1])
+        Vmodel = dl.dipolarmodel(d['t'], d['r'], experiment=experiment)
+        return dl.fit(Vmodel, d['V'])
+
+    results = run_cold(benchmark, analysis)
+
+    assert overlap(d['r'], results.P) > 0.9
+# ======================================================================
+
+@pytest.mark.benchmark(group='fit')
+def test_4pdeer_single_pathway_long_parametric(benchmark, data_4pdeer_long):
+    "4-pulse DEER, single pathway, parametric two-Gaussian distribution, long evolution time"
+    d = data_4pdeer_long
+
+    def analysis():
+        experiment = dl.ex_4pdeer(d['tau1'], d['tau2'], pathways=[1])
+        Vmodel = dl.dipolarmodel(d['t'], d['r'], Pmodel=dl.dd_gauss2, experiment=experiment)
+        return dl.fit(Vmodel, d['V'])
+
+    results = run_cold(benchmark, analysis)
+
+    # A parametric fit has no results.P: evaluate the fitted distribution model instead
+    assert overlap(d['r'], results.evaluate(dl.dd_gauss2, d['r'])) > 0.9
+# ======================================================================
+
+@pytest.mark.benchmark(group='fit')
+def test_4pdeer_global(benchmark, data_4pdeer, data_4pdeer_long):
+    "4-pulse DEER, single pathway, Tikhonov regularization, global fit of two datasets"
+    d1 = data_4pdeer
+    d2 = data_4pdeer_long
+
+    def analysis():
+        experiment1 = dl.ex_4pdeer(d1['tau1'], d1['tau2'], pathways=[1])
+        Vmodel1 = dl.dipolarmodel(d1['t'], d1['r'], experiment=experiment1)
+        experiment2 = dl.ex_4pdeer(d2['tau1'], d2['tau2'], pathways=[1])
+        Vmodel2 = dl.dipolarmodel(d2['t'], d2['r'], experiment=experiment2)
+        GlobalModel = dl.merge(Vmodel1, Vmodel2)
+        GlobalModel = dl.link(GlobalModel, conc=['conc_1', 'conc_2'], P=['P_1', 'P_2'])
+        return dl.fit(GlobalModel, [d1['V'], d2['V']])
+
+    results = run_cold(benchmark, analysis)
+
+    assert overlap(d1['r'], results.P) > 0.9
+# ======================================================================
+
+@pytest.mark.benchmark(group='fit')
+def test_5pdeer_multiple_pathways(benchmark, data_5pdeer):
+    "Reverse 5-pulse DEER, two dipolar pathways, Tikhonov regularization"
+    d = data_5pdeer
+
+    def analysis():
+        experiment = dl.ex_rev5pdeer(d['tau1'], d['tau2'], d['tau3'], pathways=[1, 5])
+        Vmodel = dl.dipolarmodel(d['t'], d['r'], experiment=experiment)
+        return dl.fit(Vmodel, d['V'])
+
+    results = run_cold(benchmark, analysis)
+
+    assert overlap(d['r'], results.P) > 0.9
+# ======================================================================
+
+@pytest.mark.benchmark(group='fit')
+def test_4pdeer_compactness(benchmark, data_4pdeer):
+    "4-pulse DEER, single pathway, Tikhonov regularization with a compactness penalty"
+    d = data_4pdeer
+
+    def analysis():
+        experiment = dl.ex_4pdeer(d['tau1'], d['tau2'], pathways=[1])
+        Vmodel = dl.dipolarmodel(d['t'], d['r'], experiment=experiment)
+        compactness = dl.dipolarpenalty(Pmodel=None, r=d['r'], type='compactness')
+        return dl.fit(Vmodel, d['V'], penalties=compactness)
+
+    results = run_cold(benchmark, analysis)
+
+    assert overlap(d['r'], results.P) > 0.9
+# ======================================================================
