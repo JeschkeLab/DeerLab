@@ -493,7 +493,10 @@ class UQResult:
 
         elif self.type=='profile':
             # Compute likelihood-profile-based confidence intervals
-            for n,profile in enumerate(self.profile):
+            # (profile_analysis stores a single profile as a dict and the fitted value as a scalar)
+            profiles = self.profile if isinstance(self.profile,list) else [self.profile]
+            parfit = np.atleast_1d(self.__parfit)
+            for n,profile in enumerate(profiles):
                 
                 # Construct interpolator for the profile
                 profileinterp = interp1d(profile['x'], profile['y'], kind='slinear', fill_value=1e6,bounds_error=False)
@@ -516,8 +519,8 @@ class UQResult:
                     return ci_bound
                 #-----------------------------------------------------------------
                 # Get the upper and lower bounds of the confidence interval
-                confint[n,0] = getCIbound(profile['x'].min(),self.__parfit[n])
-                confint[n,1] = getCIbound(profile['x'].max(),self.__parfit[n])
+                confint[n,0] = getCIbound(profile['x'].min(),parfit[n])
+                confint[n,1] = getCIbound(profile['x'].max(),parfit[n])
 
         # Remove singleton dimensions
         confint = np.squeeze(confint)
