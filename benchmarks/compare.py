@@ -28,7 +28,10 @@ def run_benchmarks(pytest_args, pythonpath=None):
     if pythonpath is not None:
         env['PYTHONPATH'] = os.pathsep.join(filter(None, [str(pythonpath), env.get('PYTHONPATH')]))
     command = [sys.executable, '-m', 'pytest', str(root/'benchmarks'), f'--benchmark-storage={storage}', *pytest_args]
-    return subprocess.run(command, cwd=root, env=env).returncode
+    # `python -m` puts the working directory first on sys.path, ahead of PYTHONPATH: run from the
+    # checkout being benchmarked, otherwise the base run would import the working tree's deerlab
+    cwd = pythonpath if pythonpath is not None else root
+    return subprocess.run(command, cwd=cwd, env=env).returncode
 
 
 def latest_run():
@@ -59,7 +62,7 @@ def main():
 
     print('\n=== Benchmarking current working tree\n', flush=True)
     sys.exit(run_benchmarks(['--benchmark-save=head', f'--benchmark-compare={latest_run()}',
-                             f'--benchmark-compare-fail=mean:{args.fail}%', *pytest_args]))
+                             f'--benchmark-compare-fail=mean:{args.fail:g}%', *pytest_args]))
 
 
 if __name__ == '__main__':
