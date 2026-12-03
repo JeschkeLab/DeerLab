@@ -13,7 +13,9 @@ from scipy.interpolate import make_interp_spline,interp1d
 import numexpr as ne
 import types
 import warnings
-from memoization import cached
+import threading
+from collections import OrderedDict
+from functools import wraps
 # DeerLab dependencies
 from deerlab.dipolarbackground import dipolarbackground
 from deerlab.utils import sophegrid
@@ -268,6 +270,7 @@ def dipolarkernel(t, r, *, pathways=None, mod=None, bg=None, method='fresnel', e
     # Clear cache of memoized function is requested
     if clearcache:
         elementarykernel_twospin.cache_clear()
+        _elementarykernel_twospin_interp.cache_clear()
 
     # If not specified, assume the free-electron g-values
     if g is None:
@@ -435,7 +438,58 @@ def dipolarkernel(t, r, *, pathways=None, mod=None, bg=None, method='fresnel', e
     
     return K
 #==============================================================================
-@cached(max_size=100)
+
+def _cachekey(arg):
+    """
+    Exact, hashable cache key for an argument. Arrays are keyed by their shape, dtype and raw bytes,
+    so that two arrays share a key only if they are identical. Lists and tuples are keyed element-wise.
+    Other objects (numbers, strings, None, callables) are used as they are.
+    """
+    if isinstance(arg, np.ndarray):
+        return (np.ndarray, arg.shape, arg.dtype.str, arg.tobytes())
+    if isinstance(arg, (list, tuple)):
+        return (type(arg), tuple(_cachekey(a) for a in arg))
+    return arg
+
+def _arraycache(max_size=100):
+    """
+    Least-recently-used cache for functions taking numpy arrays as arguments. Unlike
+    keying on ``str()`` of the arguments, the keys are exact (see ``_cachekey``).
+    The decorated function has a ``cache_clear()`` method.
+    """
+    def decorator(func):
+        cache = OrderedDict()
+        lock = threading.Lock()
+
+        @wraps(func)
+        def wrapper(*args):
+            try:
+                key = _cachekey(args)
+                hash(key)
+            except TypeError:
+                # Unhashable argument: compute without caching
+                return func(*args)
+            with lock:
+                if key in cache:
+                    cache.move_to_end(key)
+                    return cache[key]
+            value = func(*args)
+            with lock:
+                cache[key] = value
+                if len(cache) > max_size:
+                    cache.popitem(last=False)
+            return value
+
+        def cache_clear():
+            with lock:
+                cache.clear()
+
+        wrapper.cache_clear = cache_clear
+        return wrapper
+    return decorator
+
+#==============================================================================
+@_arraycache(max_size=100)
 def _elementarykernel_twospin_interp(tinterp,r,method,excbandwidth,gridsize,g,orisel,complex):
     """
     Construct interpolator, this way elementarykernel_twospin is executed only once independently of how many pathways there are
@@ -462,7 +516,7 @@ def _echomodulation(ωr,tdip,cosθ,ωex,complex):
     return echomod
 #==============================================================================
 
-@cached(max_size=100)
+@_arraycache(max_size=100)
 def elementarykernel_twospin(tdip,r,method,ωex,gridsize,g,Pθ,complex):
 #==============================================================================
     "Calculates the elementary two-spin dipolar interaction kernel (cached for speed)"
