@@ -634,13 +634,21 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         """
         Effective number of linear parameters
         -------------------------------------
+        Trace of the hat matrix H = Aw (Aw^T Aw + alpha^2 L^T L)^-1 Aw^T of the (regularized)
+        linear problem, with Aw the weighted design matrix. Computed as trace((AtAreg)^-1 Aw^T Aw).
         Only needed at the solution, for the goodness-of-fit statistics.
         """
         if Nlin_notfrozen==0:
             return 0
         Ared = A[:,~lin_frozen]
-        AtA, _ = _lsqcomponents(y[mask], Ared[mask,:], L, alpha, weights=weights[mask])
-        return np.maximum(0,np.trace(Ared@np.linalg.pinv(AtA)))
+        AtAreg, _ = _lsqcomponents(y[mask], Ared[mask,:], L, alpha, weights=weights[mask])
+        Aw = weights[mask,np.newaxis]*Ared[mask,:]
+        AtA = Aw.T@Aw
+        try:
+            Ndof = np.trace(np.linalg.solve(AtAreg,AtA))
+        except np.linalg.LinAlgError:
+            Ndof = np.trace(np.linalg.pinv(AtAreg)@AtA)
+        return np.maximum(0,Ndof)
     #===========================================================================
 
     def ResidualsFcn(p):
