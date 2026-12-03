@@ -575,7 +575,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     par_prev = [0]*len(par0_red)
     alpha = None
     xfit = np.zeros(Nlin)
-    Ndof_lin = 0
+    A_prev = None
 
     if verbose>0: 
         print(f'{timestamp()} Preparations completed.')
@@ -592,7 +592,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
 
         # If all linear parameters are frozen, do not optimize 
         if Nlin_notfrozen==0:
-            return lin_parfrozen.astype(float), None, 0
+            return lin_parfrozen.astype(float), None
 
         # Remove columns corresponding to frozen linear parameters 
         Ared = A[:,~lin_frozen]
@@ -617,8 +617,6 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         # Components for linear least-squares
         AtA, Aty = _lsqcomponents((y-yfrozen)[mask], Ared[mask,:], L, alpha, weights=weights[mask])
 
-        Ndof = np.maximum(0,np.trace(Ared@np.linalg.pinv(AtA)))
-
         # Solve the linear least-squares problem
         result = linSolver(AtA, Aty)
         result = parseResult(result)
@@ -627,8 +625,22 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         # Insert back the frozen linear parameters
         xfit = _insertfrozen(xfit,lin_parfrozen,lin_frozen)
 
-        return xfit, alpha, Ndof
+        return xfit, alpha
 
+    #===========================================================================
+
+    def linear_dof(A,alpha):
+    #===========================================================================
+        """
+        Effective number of linear parameters
+        -------------------------------------
+        Only needed at the solution, for the goodness-of-fit statistics.
+        """
+        if Nlin_notfrozen==0:
+            return 0
+        Ared = A[:,~lin_frozen]
+        AtA, _ = _lsqcomponents(y[mask], Ared[mask,:], L, alpha, weights=weights[mask])
+        return np.maximum(0,np.trace(Ared@np.linalg.pinv(AtA)))
     #===========================================================================
 
     def ResidualsFcn(p):
@@ -640,12 +652,13 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         non-linear least-squares solver. 
         """
 
-        nonlocal par_prev, check, regparam_prev, xfit, alpha, alpha_stats, Ndof, Ndof_lin
-        
-        
-        
+        nonlocal par_prev, check, regparam_prev, xfit, alpha, alpha_stats, A_prev
+
+
+
         # Non-linear model evaluation
         A = Amodel(p)
+        A_prev = A
 
         # Check whether optimization of the regularization parameter is needed
         if includeRegularization :
@@ -676,7 +689,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
             optimize_alpha = False
             alpha = 0
 
-        xfit,alpha,Ndof_lin = linear_problem(y,A,optimize_alpha,alpha)
+        xfit,alpha = linear_problem(y,A,optimize_alpha,alpha)
         regparam_prev = alpha
 
         # Compute residual vector
@@ -720,7 +733,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
             optimize_alpha = False
 
         # Solve the linear LSQ problem
-        linfit, alpha, Ndof_lin = linear_problem(y,Amodel(None),optimize_alpha,alpha)
+        linfit, alpha = linear_problem(y,Amodel(None),optimize_alpha,alpha)
         
         # Compute the residual
         res = ResidualsFcn(None)
@@ -768,7 +781,9 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     # Compute the fit residual
     _ResidualsFcn = lambda nonlinfit: ResidualsFcn(_unfrozen_subset_inv(nonlinfit,nonlin_frozen))
     res = _ResidualsFcn(nonlinfit)
-    fvals = np.sum(res**2)/len(res) 
+    fvals = np.sum(res**2)/len(res)
+    # Effective number of linear parameters at the solution
+    Ndof_lin = linear_dof(A_prev,alpha)
 
     if verbose>0: 
         print(f'{timestamp()} Least-squares routine finished.')
