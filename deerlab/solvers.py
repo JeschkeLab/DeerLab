@@ -178,19 +178,21 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
 # ===========================================================================================
 
 # ===========================================================================================
-def _model_evaluation(ymodels,parfit,paruq,uq,modeluq):
+def _model_evaluation(ymodels,parfit,paruq,uq,modeluq,yjacobians=None):
     """
     Model evaluation
     ================
 
     Evaluates the model(s) response(s) at the fitted solution and propagates the uncertainty in the fit
-    parameters to the model response. 
+    parameters to the model response. If given, ``yjacobians`` are functions returning the Jacobian of
+    each model response, which is then used instead of finite differences.
     """
     modelfit, modelfituq = [],[]
-    for ymodel in ymodels: 
+    for n,ymodel in enumerate(ymodels):
         modelfit.append(ymodel(parfit))
-        if uq and modeluq: 
-            modelfituq.append(paruq.propagate(ymodel))
+        if uq and modeluq:
+            jacobian = yjacobians[n]() if yjacobians is not None else None
+            modelfituq.append(paruq.propagate(ymodel,jacobian=jacobian))
         else:
             modelfituq.append(UQResult('void'))
     return modelfit, modelfituq
@@ -787,7 +789,9 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
             "Get the uncertainty quantification for a subset of parameters"
 
             subset_model = lambda x: x[subset]
-            uq_subset = uq_full.propagate(subset_model,lb=subset_lb, ub=subset_ub)
+            # The Jacobian of the selection is the selection matrix: no finite differences needed
+            selection = np.eye(len(uq_full.mean))[subset]
+            uq_subset = uq_full.propagate(subset_model,lb=subset_lb, ub=subset_ub, jacobian=selection)
 
             return uq_subset
         #-----------------------------------------------------------------------------
@@ -843,14 +847,36 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     nonlin_idx = np.arange(len(nonlinfit))
     lin_idx = np.arange(len(nonlinfit),len(parfit))
     Amodel = _Amodel # Use the model with the full parameter set
+    def Asubset(n,pnonlin):
+        "Design matrix of the n-th model response, y_n = Asubset(n,pnonlin)@plin"
+        A = Amodel(pnonlin)
+        An = A[subsets[n]]
+        if complexy:
+            An = An + 1j*A[imagsubsets[n]]
+        return An
     def ymodel(n):
-        return lambda p: (Amodel(p[nonlin_idx])@p[lin_idx])[subsets[n]]
-    if complexy: 
-        ymodel_ = ymodel
-        def ymodel(n):
-            return lambda p: ymodel_(n)(p) + 1j*(Amodel(p[nonlin_idx])@p[lin_idx])[imagsubsets[n]]
+        return lambda p: Asubset(n,p[nonlin_idx])@p[lin_idx]
+    def yjacobian(n):
+        "Jacobian of the n-th model response: finite differences for the non-linear parameters, exact for the linear ones"
+        def jacobian():
+            if len(nonlin_idx)>0:
+                fcn = lambda pnonlin: Asubset(n,pnonlin)@linfit
+                if complexy:
+                    Nreal = len(subsets[n])
+                    def fcn_stacked(pnonlin):
+                        yn = fcn(pnonlin)
+                        return np.concatenate([yn.real,yn.imag])
+                    Jstacked = Jacobian(fcn_stacked,nonlinfit,lb,ub)
+                    Jnonlin = Jstacked[:Nreal] + 1j*Jstacked[Nreal:]
+                else:
+                    Jnonlin = Jacobian(fcn,nonlinfit,lb,ub)
+            else:
+                Jnonlin = np.zeros((len(subsets[n]),0))
+            return np.concatenate([Jnonlin,Asubset(n,nonlinfit)],axis=1)
+        return jacobian
     ymodels = [ymodel(n) for n in range(len(subsets))]
-    modelfit,modelfituq = _model_evaluation(ymodels,parfit,paramuq,uq,modeluq)
+    yjacobians = [yjacobian(n) for n in range(len(subsets))]
+    modelfit,modelfituq = _model_evaluation(ymodels,parfit,paramuq,uq,modeluq,yjacobians)
 
     # Make lists of data and fits
     ys = [y[subset] for subset in subsets]

@@ -526,7 +526,7 @@ class UQResult:
 
 
     #--------------------------------------------------------------------------------
-    def propagate(self,model,lb=None,ub=None,samples=None):
+    def propagate(self,model,lb=None,ub=None,samples=None,jacobian=None):
         """
         Uncertainty propagation.
         
@@ -548,7 +548,11 @@ class UQResult:
             Upper bounds of the values returned by ``model``, by default assumed unconstrained.
         samples : int, optional
             Number of samples to use when propagating a bootstraped uncertainty. If not provided, default value is 1000.
-        
+        jacobian : ndarray, optional
+            Jacobian of ``model`` with respect to the parameters at the mean, with shape (number of model outputs, number of parameters).
+            Complex-valued if ``model`` is complex-valued. Only used for ``'moment'`` uncertainties. If not provided, it is
+            estimated by finite differences, which costs one evaluation of ``model`` per parameter.
+
         Returns
         -------
         modeluq : :ref:`UQResult`
@@ -578,14 +582,19 @@ class UQResult:
 
         if self.type=='moment':
 
-            if iscomplex:
-                model_ = model 
-                def model(p):
-                    y = model_(p)
-                    return np.concatenate([y.real,y.imag])
+            if jacobian is not None:
+                J = np.atleast_2d(jacobian)
+                if iscomplex:
+                    J = np.concatenate([J.real,J.imag])
+            else:
+                if iscomplex:
+                    model_ = model
+                    def model(p):
+                        y = model_(p)
+                        return np.concatenate([y.real,y.imag])
 
-            # Get jacobian of model to be propagated with respect to parameters
-            J = Jacobian(model,parfit,self.lb,self.ub)
+                # Get jacobian of model to be propagated with respect to parameters
+                J = Jacobian(model,parfit,self.lb,self.ub)
 
             # Clip at boundaries
             modelfit = np.maximum(modelfit,lb)

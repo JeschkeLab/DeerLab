@@ -658,7 +658,9 @@ class Model():
         else:
             # Propagate the full UQ through the subset model
             if uq_full.type=='moment':
-                param_uq = uq_full.propagate(subset_model,lb=param_lb, ub=param_ub)
+                # The Jacobian of the selection is the selection matrix: no finite differences needed
+                selection = np.eye(len(uq_full.mean))[paramidx]
+                param_uq = uq_full.propagate(subset_model,lb=param_lb, ub=param_ub, jacobian=selection)
             elif uq_full.type=='bootstrap':
                 param_uq = UQResult('bootstrap',data=uq_full.samples[:,paramidx],lb=param_lb, ub=param_ub)
             else:
