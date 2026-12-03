@@ -9,6 +9,7 @@ This is implemented using [`pytest-benchmark`](https://pytest-benchmark.readthed
 | Group | Benchmark | File |
 |---|---|---|
 | `fit` | Single pathway 4pDEER | `bench_fitting.py` |
+| `fit` | 4pDEER with three pathways (1, 2, 3) | `bench_fitting.py` |
 | `fit` | Single pathway 4pDEER, complex-valued data with receiver phase | `bench_fitting.py` |
 | `fit` | Single pathway 4pDEER, long trace | `bench_fitting.py` |
 | `fit` | Single pathway 4pDEER, long trace, parametric (`dd_gauss2`) | `bench_fitting.py` |

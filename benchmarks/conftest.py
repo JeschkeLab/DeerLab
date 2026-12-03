@@ -65,6 +65,17 @@ def data_4pdeer():
     return dict(t=t, r=r, V=V, tau1=tau1, tau2=tau2)
 
 @pytest.fixture(scope='session')
+def data_4pdeer_3pathways():
+    "4-pulse DEER dataset with three dipolar pathways (refocusing at tau1, tau1+tau2 and 0)"
+    tau1, tau2 = 0.3, 4.0  # μs
+    t = np.linspace(0.1, 3.8, 250)  # μs
+    r = np.linspace(2, 6, 150)  # nm
+    experiment = dl.ex_4pdeer(tau1, tau2, pathways=[1, 2, 3])
+    V = _simulate(t, r, experiment, lam1=0.35, reftime1=tau1, lam2=0.05, reftime2=tau1 + tau2,
+                  lam3=0.05, reftime3=0, conc=30)
+    return dict(t=t, r=r, V=V, tau1=tau1, tau2=tau2)
+
+@pytest.fixture(scope='session')
 def data_4pdeer_complex():
     "Single-pathway 4-pulse DEER dataset, complex-valued with a receiver phase offset, as acquired in quadrature"
     tau1, tau2 = 0.3, 4.0  # μs

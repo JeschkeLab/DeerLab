@@ -60,6 +60,21 @@ def test_4pdeer_single_pathway_qp(benchmark, data_4pdeer):
 # ======================================================================
 
 @pytest.mark.benchmark(group='fit')
+def test_4pdeer_3pathways(benchmark, data_4pdeer_3pathways):
+    "4-pulse DEER, three dipolar pathways (pathway 3 refocuses at t=0), Tikhonov regularization"
+    d = data_4pdeer_3pathways
+
+    def analysis():
+        experiment = dl.ex_4pdeer(d['tau1'], d['tau2'], pathways=[1, 2, 3])
+        Vmodel = dl.dipolarmodel(d['t'], d['r'], experiment=experiment)
+        return dl.fit(Vmodel, d['V'])
+
+    results = run_cold(benchmark, analysis)
+
+    assert overlap(d['r'], results.P) > 0.9
+# ======================================================================
+
+@pytest.mark.benchmark(group='fit')
 def test_4pdeer_complex(benchmark, data_4pdeer_complex):
     "4-pulse DEER, single pathway, complex-valued data with the receiver phase fitted, Tikhonov regularization"
     d = data_4pdeer_complex
