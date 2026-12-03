@@ -512,9 +512,10 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     Amodel__ = Amodel
     if np.iscomplexobj(A0):
     # If the design matrix is complex-valued
-        Amodel = lambda p: np.concatenate([Amodel__(p).real,Amodel__(p).imag]) 
-        A0 = np.concatenate([A0.real,A0.imag]) 
-        A0 = Amodel(par0)
+        def Amodel(p):
+            A = Amodel__(p)
+            return np.concatenate([A.real,A.imag])
+        A0 = np.concatenate([A0.real,A0.imag])
         if not complexy: 
             # If the data is not complex-valued
             y = np.concatenate([y,np.zeros_like(y)])  
@@ -677,7 +678,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         regparam_prev = alpha
 
         # Compute residual vector
-        res = weights*(Amodel(p)@xfit - y)
+        res = weights*(A@xfit - y)
 
         # Apply mask to residual
         res = res[mask]

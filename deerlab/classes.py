@@ -580,7 +580,9 @@ class UQResult:
 
             if iscomplex:
                 model_ = model 
-                model = lambda p: np.concatenate([model_(p).real,model_(p).imag])
+                def model(p):
+                    y = model_(p)
+                    return np.concatenate([y.real,y.imag])
 
             # Get jacobian of model to be propagated with respect to parameters
             J = Jacobian(model,parfit,self.lb,self.ub)
