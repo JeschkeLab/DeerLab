@@ -360,7 +360,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         The square of the penalty is computed internally.
 
     alphareopt : float scalar, optional
-        Relative parameter change threshold for reoptimizing the regularization parameter
+        Parameter change threshold for reoptimizing the regularization parameter (relative for parameters with magnitude above 1, absolute below)
         when using a selection method, the default is ``1e-3``.
 
     nnlsSolver : string, optional
@@ -673,7 +673,8 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
             if type(regparam) is str:
                 if Nnonlin_notfrozen>0:
                     # If the parameter vector has not changed by much...
-                    if check and all(abs(par_prev-p)/(p+np.finfo(np.float64).eps) < alphareopt):
+                    # (relative change for |p|>=1, absolute change below, as in the finite-difference steps of least_squares)
+                    if check and np.all(np.abs(p - par_prev) <= alphareopt*np.maximum(np.abs(p),1)):
                         # ...use the alpha optimized in the previous iteration
                         optimize_alpha = False
                         alpha = regparam_prev

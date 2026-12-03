@@ -333,7 +333,7 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
         Regularization operator matrix, the default is the second-order differential operator.
 
     alphareopt : float scalar, optional
-        Relative parameter change threshold for reoptimizing the regularization parameter
+        Parameter change threshold for reoptimizing the regularization parameter (relative for parameters with magnitude above 1, absolute below)
         when using a selection method, the default is ``1e-3``.
 
     nnlsSolver : string, optional
