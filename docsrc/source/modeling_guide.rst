@@ -51,7 +51,7 @@ Freezing (``<parameter>.frozen``)
     Note that freezing does not prevent the model to be :ref:`evaluated <modeling_evaluation>` at values different than the one at which a parameter has been frozen.
 
 Documentation (``<parameter>.description`` and ``<parameter>.unit``)
-    These attributes serve documentation and information purposes and do not affect neither the evaluation nor fitting of the model. Both can be edited as strings; ``<parameter>.description`` contains a brief description of the parameter and ``<parameter>.unit`` contains the SI units of the parameter if any. For newly constructed models, both attributes are set to ``None`` and need ot be manually filled. 
+    These attributes serve documentation and information purposes and do not affect neither the evaluation nor fitting of the model. Both can be edited as strings; ``<parameter>.description`` contains a brief description of the parameter and ``<parameter>.unit`` contains the SI units of the parameter if any. For newly constructed models, both attributes are set to ``None`` and need to be manually filled. 
 
 A summary of the model and all its parameters and related attributes can be quickly accessed by printing the ``Model`` object. For example :: 
 

@@ -140,7 +140,7 @@ The function ``dipolarkernel`` also has :ref:`options<dipolarkernel>` to set the
 Dipolar signals
 *********************************
 
-Dipolar signals are the results of the many different dipolar EPR spectroscopy experiments. They represent the data from which distance distributions can be infered.  DeerLab provides the tools for simulating dipolar signals originating from different experiments.
+Dipolar signals are the results of the many different dipolar EPR spectroscopy experiments. They represent the data from which distance distributions can be inferred.  DeerLab provides the tools for simulating dipolar signals originating from different experiments.
 
 To generate complete time-domain signals from a distance distribution and a background decay, use the function ``dipolarkernel`` (described above) and apply it to the distance distribution: ::
 

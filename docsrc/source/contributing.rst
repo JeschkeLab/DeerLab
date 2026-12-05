@@ -32,7 +32,7 @@ Documentation
 Development workflow
 ------------------------------------------
 
-Here is how to set up DeerLab in a development environent and the basic workflow for developers.
+Here is how to set up DeerLab in a development environment and the basic workflow for developers.
 
 1. Fork this repo, then clone your fork locally.
 

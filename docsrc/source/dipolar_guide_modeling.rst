@@ -24,7 +24,7 @@ For each of these components, a choice needs to be made:
 The time range
 *************************
 
-The time range depends the expected range of distances, but is typically beteen about 0.5 and several microseconds. If you are planning to use this model to fit experimental data, the time vector should be the same as the one used in the experiment. Otherwise, to construct a time vector, use the ``linspace`` or ``arange`` functions from NumPy: ::
+The time range depends the expected range of distances, but is typically between about 0.5 and several microseconds. If you are planning to use this model to fit experimental data, the time vector should be the same as the one used in the experiment. Otherwise, to construct a time vector, use the ``linspace`` or ``arange`` functions from NumPy: ::
 
    # time from 0.2 µs to 3.0 µs with a resolution of 0.01 µs, 321 points
    t = np.linspace(0.2, 3.0, 321)  # start, stop, number of points
@@ -51,7 +51,7 @@ A key aspect of the model is the type of distance distribution. A non-parametric
 The background model
 *************************
 
-Typically, a background model of a homogenous 3D distribution of spins is appropriate. The associated parametric model function is :ref:`bg_hom3d`. In some cases, depending on the properties of your sample, other background models might be needed, such as backgrounds arising from distributions of spins in fractal dimensions or when accounting for volume exclusion effects. In such cases, use the associated parametric background models from the :ref:`list of available models<modelsref_bg>`. If there is no inter-molecular background in your sample, or if it is negligible, set the background model to ``None``.
+Typically, a background model of a homogeneous 3D distribution of spins is appropriate. The associated parametric model function is :ref:`bg_hom3d`. In some cases, depending on the properties of your sample, other background models might be needed, such as backgrounds arising from distributions of spins in fractal dimensions or when accounting for volume exclusion effects. In such cases, use the associated parametric background models from the :ref:`list of available models<modelsref_bg>`. If there is no inter-molecular background in your sample, or if it is negligible, set the background model to ``None``.
 
 
 The number of dipolar pathways
@@ -83,17 +83,17 @@ Constructing the dipolar model
 
 Once all the decisions above have been made, the dipolar model can be constructed using the ``dipolarmodel`` function. The models that have an associated parametric function, e.g. ``bg_hom3d``, must be passed directly as inputs to ``dipolarmodel``. In Python, functions can be passed as inputs to other functions.  See the :ref:`details <dipolarmodel>` on ``dipolarmodel`` for more information. 
 
-For example, a model for 4-pulse DEER with a non-parametric distance distribution and a homogenous 3D background can be constructed using ::
+For example, a model for 4-pulse DEER with a non-parametric distance distribution and a homogeneous 3D background can be constructed using ::
 
     expinfo = dl.ex_4pdeer(tau1=0.5, tau2=5.5, pathways=[1])
     Vmodel = dl.dipolarmodel(t, r, Pmodel=None, Bmodel=dl.bg_hom3d, experiment=expinfo) 
 
-By default, ``dipolarmodel`` assumes a non-parametric distance distribution, a homogenous 3D background and a single pathway. Thus the above is equivalent to ::
+By default, ``dipolarmodel`` assumes a non-parametric distance distribution, a homogeneous 3D background and a single pathway. Thus the above is equivalent to ::
 
     expinfo = dl.ex_4pdeer(tau1=0.5, tau2=5.5, pathways=[1])
     Vmodel = dl.dipolarmodel(t, r, experiment=expinfo) 
 
-To construct a model for 5-pulse DEER with non-parametric distance distribution and homogenous 3D background, use ::
+To construct a model for 5-pulse DEER with non-parametric distance distribution and homogeneous 3D background, use ::
 
     expinfo = dl.ex_rev5pdeer(tau1=0.5, tau2=5.5, tau3=0.2, pathways=[1,2])
     Vmodel = dl.dipolarmodel(t, r, Pmodel=None, Bmodel=dl.bg_hom3d, experiment=expinfo)
