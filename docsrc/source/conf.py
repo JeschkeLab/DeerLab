@@ -40,7 +40,7 @@ extensions = [
     'sphinx_design'
 ]
 
-# Configureation of Sphinx-Issues
+# Configuration of Sphinx-Issues
 # ----------------------------------------------------------------------
 # GitHub repo
 issues_github_path = "JeschkeLab/deerlab"
