@@ -127,8 +127,8 @@ On a **Windows** computer, if you are trying to run a DeerLab function, you migh
 
     ImportError: DLL load failed: The specified module could not be found.
 
-This issue can occur when a specific python package is not installled properly. This typicaly happens when installing the MKL linked libaries but can 
-occur when installing packages normaly from PyPI. This can happen due to firewall restrictions,
+This issue can occur when a specific python package is not installed properly. This typically happens when installing the MKL linked libraries but can 
+occur when installing packages normally from PyPI. This can happen due to firewall restrictions,
 user rights, or internet connection issues during the DeerLab installation.
 
 If your where installing packages from PyPI (i.e. via pip) then please uninstall the package and reinstall it.
