@@ -31,7 +31,7 @@ Release ``v1.2`` - June 2026
 - |feature| : Added new saving and loading options for `FitResult` and `UQResult` objects, using `save` and `load` functions.
 - |feature| : Added new automatic calculation of background function with `dipolarbackgroundmodel` function. Added `FitResult.bg` and `FitResult.bgUncert` attributes to store the fitted background function and its uncertainty, when possible.
 - |feature| : Added multi-core parallelization to the `profile_analysis` function via the `cores` argument.
-- |feature| : Added a new `show_config` function to display deatils about how DeerLab is configured in the current system.
+- |feature| : Added a new `show_config` function to display details about how DeerLab is configured in the current system.
 - |fix| : Fixes issues with bootrstrap uncertainties
 - |api| : N bootstrap samples no longer produces N+1 samples
 - |enhancement| : Support Python 3.13 and 3.14
@@ -212,7 +212,7 @@ Release ``v0.14.4`` - August 2022
 - |feature| The experiment model functions such as ``ex_4pdeer`` now take an additional optional keyword argument ``pulselength`` to specify the longest durations of a pulse during an experiment. The value is then used to more accurately set the boundaries of refocusing time parameters in dipolar models (:pr:`368`). 
 - |enhancement| The parameter table displayed when printing DeerLab models has been expanded to show the start values and the frozen values, if present (:pr:`369`).
 - |fix| Added missing documentation for certain attributes of the ``UQResult`` objects related to the bootstrap and profile-likelihood methods (:pr:`360`).
-- |fix| Behavior of the documention on minimized browser windows and mobile phones (:pr:`365`).
+- |fix| Behavior of the documentation on minimized browser windows and mobile phones (:pr:`365`).
 - |fix| Multiple issues with the incorrect dark theming of the webpage (:pr:`359`) 
 
 .. rubric:: ``fit``
@@ -221,7 +221,7 @@ Release ``v0.14.4`` - August 2022
 
 .. rubric:: ``dd_randcoil``
 
-- |fix| Fixed the erronously switched descriptions of the model parameters (:pr:`361`).
+- |fix| Fixed the erroneously switched descriptions of the model parameters (:pr:`361`).
 
 
 
@@ -464,7 +464,7 @@ Release ``v0.13.0`` - April 2021
 - |enhancement| The fit convergence criteria ``tol`` (objective function tolerance) and ``maxiter`` (iteration limit) are now exposed as keyword argument in all fit functions (:issue:`111`, :pr:`112`). 
 - |enhancement| Multiple improvements and corrections to the documentation (:pr:`95`, :pr:`96`, :pr:`104`, :pr:`106`, :pr:`107`, :pr:`115`, :pr:`122`)
 - |fix| Corrections in the metadata of multiple ``dd_models``. The key ``Parameters`` of some models contained the wrong names.
-- |enhancement| The metadata of the built-in models is now accessible and manipulable via function attributes (e.g. ``dd_gauss.parameters``) rather than trought a returned dictionary (e.g. ``dd_gauss()['Parameters']``) (:pr:`143`).
+- |enhancement| The metadata of the built-in models is now accessible and manipulable via function attributes (e.g. ``dd_gauss.parameters``) rather than through a returned dictionary (e.g. ``dd_gauss()['Parameters']``) (:pr:`143`).
 - |enhancement| The keyword argument to request uncertainty quantification has been unified across all fitting functions. It is now ``uq`` (:pr:`120`).
 - |api| The ``UncertQuant`` class has been renamed into ``UQResult`` (:pr:`123`).
 - |enhancement| Uncertainty quantification is now tested numerically against an external package (``lmfit``) to ensue quality and accuracy(:pr:`121`).
@@ -538,7 +538,7 @@ Release ``v0.12.2`` - October 2020
 
 - |fix| Fit functions using the ``multistart`` option are now fully deterministic. The functions was using now a random generator to define the different start points, this is now deterministic. 
 
-- |enhancement| Documentation UI has been re-designed for a more confortable reading. Minor errors and outdated information have been corrected throughout. Expanded reference documentation of several functions for better understanding. 
+- |enhancement| Documentation UI has been re-designed for a more comfortable reading. Minor errors and outdated information have been corrected throughout. Expanded reference documentation of several functions for better understanding. 
 
 
 .. rubric:: ``regparamrange``
@@ -551,7 +551,7 @@ Release ``v0.12.2`` - October 2020
 
 .. rubric:: ``dd_models``, ``ex_models``
 
--  |enhancement| Adapted numerical boundaries and start values of some built-in models to reflect better the physical reality. Afected models: ``dd_skewgauss``, ``dd_triangle``, ``dd_gengauss``, ``ex_5pdeer``, ``ex_ovl4pdeer``. 
+-  |enhancement| Adapted numerical boundaries and start values of some built-in models to reflect better the physical reality. Affected models: ``dd_skewgauss``, ``dd_triangle``, ``dd_gengauss``, ``ex_5pdeer``, ``ex_ovl4pdeer``. 
 
 ----------------------------------------
 
@@ -574,7 +574,7 @@ Release ``v0.12.1`` - October 2020
 
 .. rubric::  ``regparamrange``
 
-- |fix| Relaxed the exception handling to catch errors occuring under certain conditions. The function seems to crash due to LAPACK or SVD non-convergence errors during the GSVD, now these are catched and the alpha-range is estimated using simple SVD as an approximation. This function might be deprecated in a future release (:issue:`42`).   
+- |fix| Relaxed the exception handling to catch errors occurring under certain conditions. The function seems to crash due to LAPACK or SVD non-convergence errors during the GSVD, now these are caught and the alpha-range is estimated using simple SVD as an approximation. This function might be deprecated in a future release (:issue:`42`).   
 
 ----------------------------------------
 
@@ -611,15 +611,15 @@ Release ``v0.12.0`` - October 2020
 .. rubric::  ``fitsignal``
 
 - |fix| The fitted scale of the signal is now properly calculated when fitting fully parametric signals. 
-- |fix| Fixed error occuring when fitting a dipolar evolution function with a non-parametric distribution.
+- |fix| Fixed error occurring when fitting a dipolar evolution function with a non-parametric distribution.
 
 .. rubric::  ``selregparam``
 
-- |fix| Fixed bug occuring when requesting the ``lc`` or ``lr`` selection methods.
+- |fix| Fixed bug occurring when requesting the ``lc`` or ``lr`` selection methods.
 
 .. rubric::  ``regparamange``
 
-- |fix| An error occuring at the BLAS/LAPLACK error ocurring under certain conditions in MacOS and Ubuntu is now handled to avoid a crash. 
+- |fix| An error occurring at the BLAS/LAPLACK error occurring under certain conditions in MacOS and Ubuntu is now handled to avoid a crash. 
 
 ----------------------------------------
 
@@ -687,7 +687,7 @@ As of this version, DeerLab is based on Python in contrast to older versions bas
 
 - |feature| All functions are now compatible with non-uniformly increasing distance axes. 
 
-- |feature| All fit functions are completely agnostic with respect of the abolute values of the signal amplitude. This is automatically fitted by all function and return as part of the results.
+- |feature| All fit functions are completely agnostic with respect of the absolute values of the signal amplitude. This is automatically fitted by all function and return as part of the results.
 
 - |feature| Uncertainty quantification for all fit functions is returned as a ``UncertQuant`` object from which confidence intervals, parameter distributions, etc. can be generated generalizing the uncertainty interface for all DeerLab. Uncertainty can now be propagated to arbitrary functions.
 
