@@ -167,7 +167,7 @@ Upon constructing the penalty, the penalty weight is introduced in the backgroun
     # Set boundaries for the penalty weight
     penaltyobj.weight.set(lb=1e-5, ub=1e-1)
     # Set a new description for the penalty weight
-    penaltyobj.weight.desciption = 'A penalty weight'
+    penaltyobj.weight.description = 'A penalty weight'
 
 Example: Gaussian smoothness penalty
 *************************************
@@ -284,7 +284,7 @@ Complementary, the goodness-of-fit can be assessed visually by calling the ``plo
    :width: 900px
    
 
-By doing so, several plots will be added to the previous figure. The first plot shows the data and the model fit (along its 95% confidence intervals). The second panel shows the residual values of the model fit. These values should resemble white noise, i.e. have constant variance and mean zero. The mean value of the residual is shown as a solid line. The estimated noise level (standard deviation) of the residual is shown as dashed lines. The third panel shows an histogram of the residual values. The residuals should be normally distributed. To assess this, the standard normal distribution is shown as a shaded grey area. Ideally, both the histogram and shaded distributed should overlap nicely, indicating normally distributed residuals. The last panel shows an autocorrelogram of the residuals and the grey shaded area represents the confidence region that would be expected of a purely random vector. Ideally, all autocorrelations at lags larger than 1 should be withing the shaded grey area. Any autocorrelations outside the grey shaded area can be considered as a potential autocorrelation in the data.  
+By doing so, several plots will be added to the previous figure. The first plot shows the data and the model fit (along its 95% confidence intervals). The second panel shows the residual values of the model fit. These values should resemble white noise, i.e. have constant variance and mean zero. The mean value of the residual is shown as a solid line. The estimated noise level (standard deviation) of the residual is shown as dashed lines. The third panel shows an histogram of the residual values. The residuals should be normally distributed. To assess this, the standard normal distribution is shown as a shaded grey area. Ideally, both the histogram and shaded distributed should overlap nicely, indicating normally distributed residuals. The last panel shows an autocorrelogram of the residuals and the grey shaded area represents the confidence region that would be expected of a purely random vector. Ideally, all autocorrelations at lags larger than 1 should be within the shaded grey area. Any autocorrelations outside the grey shaded area can be considered as a potential autocorrelation in the data.  
 
 
 Evaluating and propagating from the results
