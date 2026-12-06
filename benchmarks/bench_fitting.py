@@ -1,9 +1,30 @@
 """
 Benchmarks of routine non-parametric fits of two-spin dipolar signals.
 """
+import numpy as np
 import pytest
 import deerlab as dl
 from conftest import run_cold, overlap
+
+
+def phased_dipolarmodel(t, r, experiment):
+    """
+    Complex-valued dipolar model: the non-parametric dipolar model of ``dipolarmodel``
+    multiplied by exp(-i·phase), with the receiver phase as an extra non-linear parameter.
+    """
+    Vmodel = dl.dipolarmodel(t, r, experiment=experiment)
+    nonlin = [str(name) for name in Vmodel._parameter_list(order='vector') if not np.any(getattr(Vmodel, name).linear)]
+
+    def Vphased(*args):
+        return Vmodel.nonlinmodel(*args[:-1])*np.exp(-1j*args[-1])
+
+    model = dl.Model(Vphased, signature=nonlin + ['phase'])
+    for name in nonlin:
+        param = getattr(Vmodel, name)
+        getattr(model, name).set(lb=param.lb, ub=param.ub, par0=param.par0, unit=param.unit, description=param.description)
+    model.phase.set(lb=-np.pi/2, ub=np.pi/2, par0=0, unit='rad', description='Receiver phase')
+    model.addlinear('P', vec=len(r), lb=0, normalization=lambda P: P/np.trapezoid(P, r))
+    return model
 
 
 # ======================================================================
@@ -36,6 +57,37 @@ def test_4pdeer_single_pathway_qp(benchmark, data_4pdeer):
     results = run_cold(benchmark, analysis)
 
     assert overlap(d['r'], results.P) > 0.9
+# ======================================================================
+
+@pytest.mark.benchmark(group='fit')
+def test_4pdeer_3pathways(benchmark, data_4pdeer_3pathways):
+    "4-pulse DEER, three dipolar pathways (pathway 3 refocuses at t=0), Tikhonov regularization"
+    d = data_4pdeer_3pathways
+
+    def analysis():
+        experiment = dl.ex_4pdeer(d['tau1'], d['tau2'], pathways=[1, 2, 3])
+        Vmodel = dl.dipolarmodel(d['t'], d['r'], experiment=experiment)
+        return dl.fit(Vmodel, d['V'])
+
+    results = run_cold(benchmark, analysis)
+
+    assert overlap(d['r'], results.P) > 0.9
+# ======================================================================
+
+@pytest.mark.benchmark(group='fit')
+def test_4pdeer_complex(benchmark, data_4pdeer_complex):
+    "4-pulse DEER, single pathway, complex-valued data with the receiver phase fitted, Tikhonov regularization"
+    d = data_4pdeer_complex
+
+    def analysis():
+        experiment = dl.ex_4pdeer(d['tau1'], d['tau2'], pathways=[1])
+        Vmodel = phased_dipolarmodel(d['t'], d['r'], experiment)
+        return dl.fit(Vmodel, d['V'])
+
+    results = run_cold(benchmark, analysis)
+
+    assert overlap(d['r'], results.P) > 0.9
+    assert abs(results.phase - d['phase']) < 0.05
 # ======================================================================
 
 @pytest.mark.benchmark(group='fit')

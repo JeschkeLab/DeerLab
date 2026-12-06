@@ -501,6 +501,10 @@ def dipolarmodel(t, r=None, Pmodel=None, Bmodel=bg_hom3d, experiment=None, param
                                  excbandwidth=excbandwidth, orisel=orisel,
                                   g=g, method=kernelmethod, gridsize=gridsize)
 
+        # Non-parametric distribution: its non-linear part is the identity matrix
+        if Pnonparametric:
+            return Kdipolar
+
         # Compute the non-linear part of the distance distribution
         Pnonlin = Pmodel.nonlinmodel(*[r]*Nconstants,*nonlin[Psubset])
 

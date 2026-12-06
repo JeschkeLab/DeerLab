@@ -149,17 +149,13 @@ def bootstrap_analysis(fcn,Vexp,Vfit, samples=1000, noiselvl=None, resampling='g
         shapeout.append(np.shape(out))
         evals.append(out[np.newaxis,:])
 
-    # Main bootstrap function
-    def bootsample():
-        # Get bootstrap sample
-        Vsample = sample()
-        # Run the analysis function
-        out = fcn(Vsample)
-        return out
+    # Draw all bootstrap samples here, in the calling process, such that the result does not
+    # depend on the number of cores and can be reproduced by seeding np.random
+    Vsamples = [sample() for _ in range(nSamples)]
 
-    # Run bootsample() for all samples in series (cores=1) or in parallel (cores>1)
-    if verbose : print(f'Bootstrap analysis with {cores} cores:')          
-    out = _ProgressParallel(n_jobs=cores,total=nSamples,use_tqdm=verbose)(delayed(bootsample)() for _ in range(nSamples))
+    # Run the analysis function for all samples in series (cores=1) or in parallel (cores>1)
+    if verbose : print(f'Bootstrap analysis with {cores} cores:')
+    out = _ProgressParallel(n_jobs=cores,total=nSamples,use_tqdm=verbose)(delayed(fcn)(Vsample) for Vsample in Vsamples)
     
     # Post-process the outputs
     for varargout in out:

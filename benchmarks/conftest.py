@@ -21,10 +21,15 @@ seed = 1
 
 
 def clear_caches():
-    "Clear DeerLab's memoized kernels, such that each benchmark round starts cold, as a fresh script would"
+    """
+    Clear DeerLab's memoized kernels, such that each benchmark round starts cold, as a fresh script would,
+    and seed NumPy's global random generator, such that analyses that draw random numbers (e.g. the
+    bootstrap resampling) are reproducible.
+    """
     for obj in vars(deerlab.dipolarkernel).values():
         if callable(getattr(obj, 'cache_clear', None)):
             obj.cache_clear()
+    np.random.seed(seed)
 
 
 def run_cold(benchmark, func, rounds=5, warmup_rounds=1):
@@ -56,8 +61,35 @@ def data_4pdeer():
     t = np.linspace(0.1, 3.8, 250)  # μs
     r = np.linspace(2, 6, 150)  # nm
     experiment = dl.ex_4pdeer(tau1, tau2, pathways=[1])
-    V = _simulate(t, r, experiment, mod=0.35, reftime=tau1, conc=30)
+    truth = dict(mod=0.35, reftime=tau1, conc=30)
+    V = _simulate(t, r, experiment, **truth)
+    return dict(t=t, r=r, V=V, tau1=tau1, tau2=tau2, truth=truth)
+
+@pytest.fixture(scope='session')
+def data_4pdeer_3pathways():
+    "4-pulse DEER dataset with three dipolar pathways (refocusing at tau1, tau1+tau2 and 0)"
+    tau1, tau2 = 0.3, 4.0  # μs
+    t = np.linspace(0.1, 3.8, 250)  # μs
+    r = np.linspace(2, 6, 150)  # nm
+    experiment = dl.ex_4pdeer(tau1, tau2, pathways=[1, 2, 3])
+    V = _simulate(t, r, experiment, lam1=0.35, reftime1=tau1, lam2=0.05, reftime2=tau1 + tau2,
+                  lam3=0.05, reftime3=0, conc=30)
     return dict(t=t, r=r, V=V, tau1=tau1, tau2=tau2)
+
+@pytest.fixture(scope='session')
+def data_4pdeer_complex():
+    "Single-pathway 4-pulse DEER dataset, complex-valued with a receiver phase offset, as acquired in quadrature"
+    tau1, tau2 = 0.3, 4.0  # μs
+    t = np.linspace(0.1, 3.8, 250)  # μs
+    r = np.linspace(2, 6, 150)  # nm
+    phase = np.pi/5  # rad
+    experiment = dl.ex_4pdeer(tau1, tau2, pathways=[1])
+    model = dl.dipolarmodel(t, r, experiment=experiment)
+    V = model(mod=0.35, reftime=tau1, conc=30, P=np.interp(r, r_true, P_true))
+    V = V/np.max(V)*np.exp(-1j*phase)
+    # Independent noise on the real and imaginary channels
+    V = V + dl.whitegaussnoise(t, noiselvl, seed=seed) + 1j*dl.whitegaussnoise(t, noiselvl, seed=seed + 1)
+    return dict(t=t, r=r, V=V, tau1=tau1, tau2=tau2, phase=phase)
 
 @pytest.fixture(scope='session')
 def data_4pdeer_long():

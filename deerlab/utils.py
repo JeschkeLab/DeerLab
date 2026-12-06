@@ -297,22 +297,25 @@ def goodness_of_fit(x,xfit,Ndof,noiselvl):
     # Get number of xariables
     N = len(x)
     # Extrapolate number of parameters
-    Q = Ndof - N
+    Q = N - Ndof
+
+    # Squared magnitudes, such that complex-valued residuals give real-valued statistics
+    RSS = np.sum(np.abs(residuals)**2)
 
     # Reduced Chi-squared test
     chi2red = 1/Ndof*np.linalg.norm(residuals)**2/sigma**2
 
     # Autocorrelation based on Durbin–Watson statistic
-    autocorr_DW = abs( 2 - np.sum((residuals[1:-1] - residuals[0:-2])**2)/np.sum(residuals**2) )
+    autocorr_DW = abs( 2 - np.sum(np.abs(residuals[1:-1] - residuals[0:-2])**2)/RSS )
 
     # R-squared test
-    R2 = 1 - np.sum((residuals)**2)/np.sum((xfit-np.mean(xfit))**2)
+    R2 = 1 - RSS/np.sum(np.abs(xfit-np.mean(xfit))**2)
 
     # Root-mean square dexiation
-    rmsd = np.sqrt(np.sum((residuals)**2)/N)
+    rmsd = np.sqrt(RSS/N)
 
     # Log-likelihood
-    loglike = N*np.log(np.sum((residuals)**2))
+    loglike = N*np.log(RSS)
 
     # Akaike information criterion
     aic =  loglike + 2*Q

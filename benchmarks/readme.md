@@ -9,6 +9,8 @@ This is implemented using [`pytest-benchmark`](https://pytest-benchmark.readthed
 | Group | Benchmark | File |
 |---|---|---|
 | `fit` | Single pathway 4pDEER | `bench_fitting.py` |
+| `fit` | 4pDEER with three pathways (1, 2, 3) | `bench_fitting.py` |
+| `fit` | Single pathway 4pDEER, complex-valued data with receiver phase | `bench_fitting.py` |
 | `fit` | Single pathway 4pDEER, long trace | `bench_fitting.py` |
 | `fit` | Single pathway 4pDEER, long trace, parametric (`dd_gauss2`) | `bench_fitting.py` |
 | `fit` | Global fit of two 4pDEER traces | `bench_fitting.py` |
@@ -16,6 +18,7 @@ This is implemented using [`pytest-benchmark`](https://pytest-benchmark.readthed
 | `fit` | Compactness criterion (4pDEER) | `bench_fitting.py` |
 | `bootstrap` | Bootstrapped 4pDEER (1 core) | `bench_bootstrap.py` |
 | `bootstrap` | Bootstrapped 4pDEER (4 cores) | `bench_bootstrap.py` |
+| `bootstrap` | Profile-likelihood analysis of 4pDEER (10 grid points per non-linear parameter) | `bench_bootstrap.py` |
 
 Planned: multivariate (three-spin) 4pDEER.
 
