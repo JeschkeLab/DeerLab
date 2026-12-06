@@ -45,22 +45,7 @@ Then run the test suite from the top-level directory of the repository:
 
     pytest
 
-See the [contributing guide](https://jeschkelab.github.io/DeerLab/contributing.html) for the development workflow.
-
-### Installing for building the documentation
-
-The documentation is built with [Sphinx](https://www.sphinx-doc.org/). From the top-level directory of a clone (see above), install DeerLab together with Sphinx and its extensions:
-
-    python -m pip install --upgrade pip
-    python -m pip install -e . --group docs
-
-The equations in the documentation are rendered with LaTeX, so you also need a LaTeX distribution such as [TeX Live](https://tug.org/texlive/) or [MiKTeX](https://miktex.org/), which provide the `latex`, `dvipng` and `dvisvgm` tools that Sphinx uses.
-
-Then build the HTML documentation into the `docs` folder:
-
-    sphinx-build -b html docsrc/source docs
-
-Building the example gallery runs all examples and can take a long time. To skip it, add `-D plot_gallery=0`. More details are in [docsrc/README.md](https://github.com/JeschkeLab/DeerLab/blob/main/docsrc/README.md).
+See the [contributing guide](https://jeschkelab.github.io/DeerLab/contributing.html) for the development workflow, and [docsrc/README.md](https://github.com/JeschkeLab/DeerLab/blob/main/docsrc/README.md) for building the documentation.
 
 ## Citing DeerLab
 

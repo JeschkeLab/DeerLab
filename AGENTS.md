@@ -16,7 +16,8 @@ DeerLab is a Python package for analyzing dipolar EPR spectroscopy data (DEER/PE
 pip install -e . --group test   # tests + benchmarks; needs pip >= 25.1
 pytest                          # full test suite
 pytest test/test_model_class.py # single file
-pip install -e . --group docs   # docs deps; build with docsrc/Makefile
+pip install -e . --group docs   # docs deps
+sphinx-build -b html docsrc/source docs -D plot_gallery=0   # build docs, skipping the examples
 ```
 
 Supports Python >= 3.10. CI runs Ubuntu, macOS and Windows.

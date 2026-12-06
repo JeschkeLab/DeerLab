@@ -1,39 +1,34 @@
-## Compiling the documentation
+## Building the documentation
 
-The DeerLab documentation/website is written in reStructuredText (RST) format and built using [Sphinx](https://www.sphinx-doc.org/). In order to compile the source files of the documentation, several packages and programs are required. This is a summary of the steps to be taken before being able to compile the documentation.
+The DeerLab documentation is written in reStructuredText (RST) and built with [Sphinx](https://www.sphinx-doc.org/). The sources are in `docsrc/source`, and the HTML output goes to the `docs/` folder at the top level of the repository.
 
-### Installing required packages
+### Requirements
 
-In order to compile the documentation the following steps must be followed:
+1. Install [Python](https://www.python.org/).
 
-1) Install and setup [Python](https://www.python.org/)
+2. From the top-level directory of the repository, install DeerLab from source together with Sphinx and the extensions listed in the `docs` dependency group of `pyproject.toml` (requires pip 25.1 or newer):
 
-2) From the top-level directory of the repository, install DeerLab from source together with Sphinx and the Sphinx extensions listed in the `docs` dependency group of `pyproject.toml` (requires pip 25.1 or newer)
-
+        python -m pip install --upgrade pip
         python -m pip install -e . --group docs
 
-3) Install a LaTeX distribution such as [TeX Live](https://tug.org/texlive/) or [MiKTeX](https://miktex.org/). The equations are rendered with `latex` and then converted to images with `dvipng` on Windows or [dvisvgm](https://dvisvgm.de/) on other systems; make sure these tools are installed and on your `PATH`.
+3. Install a LaTeX distribution such as [TeX Live](https://tug.org/texlive/) or [MiKTeX](https://miktex.org/). Equations are rendered with `latex` and converted to images with `dvipng` on Windows or [dvisvgm](https://dvisvgm.de/) on other systems. Make sure these tools are on your `PATH`.
 
-### Running the Sphinx builder
+### Building
 
-The HTML output is written to the `docs/` folder at the top level of the repository.
+Run all commands from the top-level directory of the repository. They are the same on Linux, macOS and Windows, and match the commands used in CI.
 
-On Windows, call the `make.bat` script:
+Build the HTML documentation (incremental: only changed pages are rebuilt):
 
-        # To compile using the cached data
-        .\docsrc\make.bat
-        # To compile from scratch
-        .\docsrc\make.bat clean 
+    sphinx-build -b html docsrc/source docs
 
-On Linux and macOS, run the following from the `docsrc/` directory:
+Rebuild everything from scratch:
 
-        # To compile using the cached data
-        python -m sphinx -d ./cache -b html ./source ../docs
-        # To compile from scratch
-        python -m sphinx -E -b html ./source ../docs
+    sphinx-build -E -b html docsrc/source docs
 
-Running `make html` from `docsrc/` also works, but writes the output to `docsrc/build/html` instead.
+Skip running the example gallery, which can take a long time:
 
-To skip running the examples with the Sphinx Gallery extension (can take very long on a first build), use the option `-D plot_gallery=0`, e.g.
+    sphinx-build -b html docsrc/source docs -D plot_gallery=0
 
-        python -m sphinx -E -b html ./source ../docs -D plot_gallery=0
+If the `sphinx-build` command is not found, use `python -m sphinx` instead, with the same arguments.
+
+Open `docs/index.html` in a browser to view the result.
