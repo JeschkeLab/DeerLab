@@ -109,17 +109,8 @@ Linking against BLAS libraries
 
 The installed numerical computing packages (numpy, scipy, cvxopt) are automatically linked against different BLAS libraries depending on the OS:
 
-* Linux: OpenBLAS
+* Linux and Windows: OpenBLAS
 * Mac: BLAS/LAPACK from the Accelerate framework
-
-In Windows systems, these packages can be linked against the Intel MKL libraries. To do so, DeerLab provides a script ``upgrade_mkl.py`` (located in the top-level directory of the repository) that can be used to link against the Intel MKL libraries automatically::
-
-        python upgrade_mkl.py
-
-The script will download the binaries from the Gohlke repository and override any currently installed version of the mentioned packages.
-
-.. warning::
-   The Gohlke repository of Windows binaries is no longer maintained, so this script and the instructions in the section below may no longer work.
 
 Installation failed 
 --------------------
@@ -136,36 +127,12 @@ On a **Windows** computer, if you are trying to run a DeerLab function, you migh
 
     ImportError: DLL load failed: The specified module could not be found.
 
-This issue can occur when a specific Python package is not installed properly. This typically happens when installing the MKL-linked libraries but can
-also occur when installing packages normally from PyPI. This can happen due to firewall restrictions,
+This issue can occur when a specific Python package is not installed properly, for example due to firewall restrictions,
 user rights, or internet connection issues during the DeerLab installation.
 
-If you were installing packages from PyPI (i.e. via pip) then please uninstall the package and reinstall it.
+To fix it, uninstall the affected package and reinstall it:
 
 .. code-block:: text
 
     python -m pip uninstall <package_name>
     python -m pip install <package_name>
-
-If you were trying to install the MKL-linked libraries then please follow the instructions below.
-
-1) Go to https://www.lfd.uci.edu/~gohlke/pythonlibs/#numpy
-
-2) Download the appropriate ``numpy`` wheels file according to your installed Python version and Windows system:
-
-.. code-block:: text
-
-                Python version (3.x)
-    Package name       |         Windows architecture (32-64 bit)
-    |                  |          |
-    v                  v          v
-    numpy-1.19.1+mkl-cp36-cp36m-win_amd64.whl
-
-
-3) Once downloaded, open a terminal at the location of the ``.whl`` file and run the command: ::
-
-	python -m pip install "numpy-1.19.1+mkl-cp36-cp36m-win_amd64.whl"
-
-   making sure that the name of the ``.whl`` file matches the one that you downloaded.
-
-This will install ``numpy`` and properly link all MKL DLL files. DeerLab should work now. Should the error persist, repeat this process for the ``scipy`` and ``cvxopt`` packages (in that order).

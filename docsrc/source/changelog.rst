@@ -31,6 +31,7 @@ Unreleased
 - |api| : Packaging moved from ``setup.py`` to ``pyproject.toml``. ``python setup.py install`` and ``python setup.py develop`` no longer work; use ``python -m pip install .`` or ``python -m pip install -e .`` instead.
 - |api| : ``pytest`` and ``setuptools`` are no longer installed as runtime dependencies. Install the test tools with ``python -m pip install -e . --group test`` and the documentation tools with ``python -m pip install -e . --group docs`` (requires pip 25.1 or newer).
 - |enhancement| : Removed the undeclared dependency on ``pyparsing`` for formatting tables.
+- |api| : Removed the ``upgrade_mkl.py`` script for installing MKL-linked NumPy, SciPy and CVXOPT on Windows. It relied on the Gohlke repository of Windows binaries, which is no longer maintained.
 
 Release ``v1.2`` - June 2026
 ------------------------------------------
