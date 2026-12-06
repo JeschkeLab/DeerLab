@@ -1,0 +1,86 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "DeerLab"
+dynamic = ["version"]
+description = "Comprehensive package for data analysis of dipolar EPR spectroscopy"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Luis Fábregas Ibáñez" },
+    { name = "Stefan Stoll" },
+    { name = "Hugo Karas" },
+    { name = "DeerLab contributors" },
+]
+keywords = [
+    "data analysis",
+    "modeling",
+    "least-squares",
+    "EPR",
+    "spectroscopy",
+    "DEER",
+    "PELDOR",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Chemistry",
+]
+dependencies = [
+    "numpy>=2.0",
+    "cvxopt>=1.0.0",
+    "scipy>=1.11",
+    "joblib>=1.0.0",
+    "dill>=0.3.0",
+    "tqdm>=4.51.0",
+    "matplotlib>=3.6.0",
+    "memoization>=0.3.1",
+    "numexpr>=2.7.3",
+    "quadprog>=0.1.11",
+    "h5py>=3.16",
+]
+
+[project.urls]
+Homepage = "https://github.com/JeschkeLab/DeerLab"
+Documentation = "https://jeschkelab.github.io/DeerLab/"
+Source = "https://github.com/JeschkeLab/DeerLab"
+Issues = "https://github.com/JeschkeLab/DeerLab/issues"
+
+# Development-only dependencies (PEP 735), not published with the package.
+# Install with e.g. `pip install -e . --group test` (requires pip >= 25.1).
+[dependency-groups]
+test = [
+    "pytest>=6.2.2",
+    "pytest-benchmark>=5.0",
+]
+docs = [
+    "furo",
+    "numpydoc",
+    "sphinx",
+    "sphinx-copybutton",
+    "sphinx-design",
+    "sphinx-gallery",
+    "sphinx-issues",
+    "sphinxcontrib-ghcontributors",
+    "sphinxcontrib-httpdomain",
+]
+
+[tool.setuptools]
+packages = ["deerlab"]
+
+[tool.setuptools.dynamic]
+# VERSION holds e.g. "v1.2.0"; PEP 440 normalization strips the leading "v".
+version = { file = "VERSION" }

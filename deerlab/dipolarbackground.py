@@ -1,6 +1,6 @@
 # dipolarbackground.py - Multipathway background generator
 # --------------------------------------------------------
-# This file is a part of DeerLab. License is MIT (see LICENSE.md).
+# This file is a part of DeerLab. License is MIT (see LICENSE).
 # Copyright(c) 2019-2025: Luis Fabregas, Stefan Stoll, Hugo Karas and other contributors.
 
 import numpy as np

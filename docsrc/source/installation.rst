@@ -8,7 +8,7 @@ Requirements
 
 To install DeerLab, first install Python on your computer. Python can be downloaded from the `official Python distribution <https://www.python.org/>`_. There are
 many online tutorials to guide you through the installation and setup (see `here <https://realpython.com/installing-python/>`_ for example). Make sure you install
-one of the Python versions compatible with DeerLab, either **Python 3.8**, **3.9**, **3.10**, or  **3.11**.  
+a Python version compatible with DeerLab, i.e. **Python 3.10** to **3.14**.
 
 .. rubric:: Windows systems
 
@@ -37,13 +37,14 @@ Next, install DeerLab and all its dependencies via::
 DeerLab installs the following packages:
 
 * `matplotlib <https://matplotlib.org/>`_ - A comprehensive library for creating data visualizations with Python
-* `pytest <https://docs.pytest.org/en/stable/>`_ - A Python testing framework
 * `cvxopt <https://cvxopt.org/index.html>`_ - Free software package for convex optimization
 * `numpy <https://numpy.org/>`_ -   The fundamental package for scientific computing with Python 
 * `scipy <https://www.scipy.org/>`_ - Fundamental library for scientific computing
 * `joblib <https://joblib.readthedocs.io/en/latest/>`_ - Library lightweight pipelining and parallelization.
 * `tqdm <https://github.com/tqdm/tqdm>`_ - A lightweight package for smart progress meters.
 * `dill <https://github.com/uqfoundation/dill>`_ - An extension of Python's pickle module for serializing and de-serializing python objects.
+* `numexpr <https://github.com/pydata/numexpr>`_ - A fast numerical expression evaluator for NumPy
+* `h5py <https://www.h5py.org/>`_ - A Python interface to the HDF5 binary data format
 * `quadprog <https://pypi.org/project/quadprog/>`_ - A quadratic programming solver (Only for Python versions < 3.11)
 
 Importing DeerLab
@@ -86,15 +87,21 @@ To update to the latest version, go the local directory where DeerLab has been d
 		
 		git pull origin main 
 
-Now in the DeerLab directory run the installation script as follows to install DeerLab:: 
+Now, from the top-level directory of the repository (where the ``pyproject.toml`` file is located), install DeerLab with ``pip``::
 
-		python -m setup install
+		python -m pip install .
 
-In order to install DeerLab but be able to edit the code or update frequently without having to re-install the package, use the command::
+In order to install DeerLab but be able to edit the code or update frequently without having to re-install the package, install it in editable mode instead::
 
-		python -m setup develop
+		python -m pip install -e .
 
-Any changes made to the source code will then immediate effect.
+Any changes made to the source code will then take immediate effect.
+
+To also install the tools needed to run the test suite (``pytest``) or to build the documentation (Sphinx and its extensions), add the corresponding dependency group. Dependency groups require ``pip`` 25.1 or newer, so upgrade ``pip`` first::
+
+		python -m pip install --upgrade pip
+		python -m pip install -e . --group test
+		python -m pip install -e . --group docs
 
 
 Linking against BLAS libraries
@@ -105,9 +112,9 @@ The installed numerical computing packages (numpy, scipy, cvxopt) are automatica
 * Linux: OpenBLAS
 * Mac: BLAS/LAPACK from the Accelerate framework
 
-In Windows systems, these packages can be linked against the Intel MKL libraries. To do so, DeerLab provides a script ``mkl_link.py`` that can be used to link against the Intel MKL libraries automatically::
+In Windows systems, these packages can be linked against the Intel MKL libraries. To do so, DeerLab provides a script ``upgrade_mkl.py`` (located in the top-level directory of the repository) that can be used to link against the Intel MKL libraries automatically::
 
-        python mkl_link.py
+        python upgrade_mkl.py
 
 The script will download the binaries from the Gohlke repository and override any currently installed version of the mentioned packages. 
 
@@ -159,23 +166,3 @@ If you were trying to install the MKL linked libraries then please follow the in
    making sure that the name of the ``.whl`` file matches the one that you downloaded.
 
 This will install ``numpy`` and properly link all MKL DLL files. DeerLab should work now. Should the error persists, repeat this process for the ``scipy`` and ``cvxopt`` packages (in that order).
-
-
-.. rubric:: Known Issue #2: ``__path__`` attribute not found
-
-During installation on certain systems (e.g. some computation clusters) using one of the following commands ::
-
-    python -m setup.py install
-    python -m setup.py develop
-
-the following error might be raised during the installation:
-
-.. code-block:: text
-    
-    Error while finding module specification for 'setup.py'
-    (ModuleNotFoundError: __path__ attribute not found on 'setup' while trying to find 'setup.py')
-
-In such cases, the error can be avoided by omitting the ``-m`` argument in the installation command, i.e. ::
-
-    python setup.py install
-    python setup.py develop
