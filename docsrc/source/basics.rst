@@ -121,14 +121,14 @@ The above ``K0`` is the most elementary kernel, giving a single dipolar evolutio
 
 For experiments with more than one modulated dipolar pathway (such as 5-pulse DEER), modulation amplitudes and refocusing times for each pathway must be provided to ``dipolarkernel``. Additionally, the background must be provided as a callable function that takes only time and modulation amplitude and encapsulates all other parameters. For example, for a 5-pulse DEER signal :: 
 
-        Lam0 = 0.5      # amplitude of the unmodulated component
+        lam0 = 0.5      # amplitude of the unmodulated component
         lam1 = 0.4      # amplitude of the primary modulated pathway
         lam2 = 0.1      # amplitude of the secondary modulated pathway
         tref1 = 0.0     # refocusing time of the primary pathway, in µs
         tref2 = 3.1     # refocusing time of the secondary pathway, in µs
         
         # Dipolar pathways of the 5-pulse DEER experiment
-        pathways = [{'amp':Lam0},
+        pathways = [{'amp':lam0},
                     {'amp':lam1, 'reftime':tref1},
                     {'amp':lam2, 'reftime':tref2}]
         Bfcn = lambda t,lam: dl.bg_hom3d(t,200,lam)             # Function for background
