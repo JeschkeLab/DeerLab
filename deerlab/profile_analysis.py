@@ -84,6 +84,26 @@ def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, n
     elif not isinstance(parameters,list):
         parameters = [parameters]
 
+    # Warm start: start the fits along the profiles at the fitted values of the free non-linear
+    # parameters, which takes fewer iterations. The original start values are restored at the end.
+    par0_original = {}
+    if 'par0' not in kargs:
+        for name in model._parameter_list():
+            param = getattr(model,name)
+            if not np.any(param.linear) and not np.all(param.frozen):
+                par0_original[name] = param.par0
+                param.par0 = getattr(fitresult,name)
+    try:
+        uqresults = _profile_parameters(model, y, args, kargs, parameters, fitresult, threshold_inputs, noiselvl, samples, grids, verbose, cores)
+    finally:
+        for name,value in par0_original.items():
+            getattr(model,name).par0 = value
+    return uqresults
+#===============================================================================
+
+def _profile_parameters(model, y, args, kargs, parameters, fitresult, threshold_inputs, noiselvl, samples, grids, verbose, cores):
+    "Profile each of the requested parameters (see ``profile_analysis``)"
+
     # Loop over all parameters in the model
     uqresults = {}
     for parameter in parameters:

@@ -333,7 +333,7 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
         Regularization operator matrix, the default is the second-order differential operator.
 
     alphareopt : float scalar, optional
-        Relative parameter change threshold for reoptimizing the regularization parameter
+        Parameter change threshold for reoptimizing the regularization parameter (relative for parameters with magnitude above 1, absolute below)
         when using a selection method, the default is ``1e-3``.
 
     nnlsSolver : string, optional
@@ -469,21 +469,31 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
 
     # Prepare the separable non-linear least-squares solver
     Amodel_fcn = lambda param: model.nonlinmodel(*constants,*param)
-    fitfcn = lambda y,penweights: snlls(y, Amodel_fcn, par0, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights, 
+    # Start values of the non-linear parameters (replaced by the fitted values for the bootstrap samples)
+    par0_fit = par0
+    def fitfcn(y,penweights):
+        result = snlls(y, Amodel_fcn, par0_fit, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights,
                                                 subsets=ysubsets, lin_frozen=linfrozen, nonlin_frozen=nonlinfrozen,
                                                 regparam=regparam, reg=reg, regparamrange=regparamrange, noiselvl=noiselvl,
-                                                extrapenalty=extrapenalties(penweights), modeluq=True, **kwargs)        
+                                                extrapenalty=extrapenalties(penweights), modeluq=True, **kwargs)
+        # Keep the penalty weights this fit was run with
+        result._penweights = penweights
+        return result
 
     # Prepare outer optimization of the penalty weights, if necessary
     fitfcn = _outerOptimization(fitfcn,penalties,sigmas)
 
     # Run the fitting algorithm 
     fitresults = fitfcn(y)
-    penweights = [penalty._weight_value for penalty in penalties]
+    # Penalty weights of the returned fit
+    penweights = list(fitresults._penweights) if len(penalties)>0 else []
 
     # If requested, perform a bootstrap analysis
-    if bootstrap>0: 
-        def bootstrap_fcn(ysim): 
+    if bootstrap>0:
+        # Warm start: the resampled datasets are close to the original one, so start their fits
+        # at the fitted non-linear parameters, which takes fewer iterations
+        par0_fit = fitresults.nonlin
+        def bootstrap_fcn(ysim):
             fit = fitfcn(np.concatenate(ysim))
             if not isinstance(fit.model,list): fit.model = [fit.model]
             return (fit.param,*fit.model)

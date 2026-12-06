@@ -26,7 +26,6 @@ setup(
                         'dill>=0.3.0',
                         'tqdm>=4.51.0',
                         'matplotlib>=3.6.0',
-                        'memoization>=0.3.1',
                         'pytest>=6.2.2',
                         'setuptools>=53.0.0',
                         'numexpr>=2.7.3',
