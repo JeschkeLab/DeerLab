@@ -1,4 +1,5 @@
 from copy import Error
+import re
 import warnings
 import numpy as np
 import scipy as scp
@@ -194,6 +195,9 @@ def parse_multidatasets(y_, A, weights, noiselvl, precondition=False, masks=None
 #===============================================================================
 
 
+# ANSI escape sequences (e.g. terminal color codes), ignored when measuring column widths
+_ANSI_ESCAPE = re.compile(r'\x1b\[(?:[0-9]+(?:;[0-9]+)*)?[A-Za-z]')
+
 #===============================================================================
 def formatted_table(table,align=None):
     """
@@ -218,10 +222,7 @@ def formatted_table(table,align=None):
     table2print : str
         The formatted table, as a string.
     """
-    from pyparsing import Literal,Combine,Suppress,Optional,delimitedList,Word,nums,alphas,oneOf
-    ESC = Literal('\x1b')
-    escapeSeq = Combine(ESC + '[' + Optional(delimitedList(Word(nums),';')) + oneOf(list(alphas)))
-    rm_ansi = lambda s : Suppress(escapeSeq).transformString(s)
+    rm_ansi = lambda s : _ANSI_ESCAPE.sub('', s)
 
     # Determine the maximal number of characters in each column
     N = []
@@ -665,70 +666,73 @@ def multistarts(n,x0,lb,ub):
     return x0
 #===============================================================================
 
-# This is only required for the developers version which installs pytest automatically
+# pytest is only needed by the test helper skip_on (install via `pip install -e . --group test`)
 try:
-    import pytest     
-    #===============================================================================
-    def skip_on(errclass, reason="Default reason"):
-        """ 
-        Decorator for skipping failed tests during pytest's execution
+    import pytest
+except ImportError:
+    pytest = None
+#===============================================================================
+def skip_on(errclass, reason="Default reason"):
+    """ 
+    Decorator for skipping failed tests during pytest's execution
 
-        Skip a unit test in Pytest if a particular exception occurs during the execution of the test.
-        When an error of the type `errclass` occurs, the test will be skipped and the given `reason` will be reported.
+    Skip a unit test in Pytest if a particular exception occurs during the execution of the test.
+    When an error of the type `errclass` occurs, the test will be skipped and the given `reason` will be reported.
 
-        Examples
-        --------
-        @skip_on(TypeError, reason="Data is not a string")
-        def test_parse_string():
-            assert parse_string(1234) == "1234"
+    Examples
+    --------
+    @skip_on(TypeError, reason="Data is not a string")
+    def test_parse_string():
+        assert parse_string(1234) == "1234"
 
-        Source: modified from https://stackoverflow.com/a/63522579/16396391
-        """ 
-        # Func below is the real decorator and will receive the test function as param
-        def decorator_func(f):
-            @wraps(f)
-            def wrapper(*args, **kwargs):
-                try:
-                    # Try to run the test
-                    return f(*args, **kwargs)
-                except BaseException as error:
-                    if errclass in str(type(error)):
-                        # If exception of given type happens
-                        # just swallow it and raise pytest.Skip with given reason
-                        pytest.skip(reason)
-                    else: raise Error(error)
-            return wrapper
-
-        return decorator_func
-    #===============================================================================
-
-
-    import inspect
-    #===============================================================================
-    def assert_docstring(function):
-        """
-        Check if the docstring of a given function contains documentation for all of its input arguments.
-        
-        Parameters
-        ----------
-        function : callable
-            The function to check.
-        
-        Raises
-        ------
-        AssertionError
-            If the docstring does not contain documentation for all of the function's input arguments.
-        """
-        input_args = inspect.getfullargspec(function).args + inspect.getfullargspec(function).kwonlyargs
-        docstring = function.__doc__
-
-        for arg in input_args:
+    Source: modified from https://stackoverflow.com/a/63522579/16396391
+    """ 
+    if pytest is None:
+        raise ImportError("skip_on requires pytest. Install it with `pip install -e . --group test`.")
+    # Func below is the real decorator and will receive the test function as param
+    def decorator_func(f):
+        @wraps(f)
+        def wrapper(*args, **kwargs):
             try:
-                assert arg in docstring
-            except: 
-                raise AssertionError(f'The argument "{arg}" is not documented.')
-    #===============================================================================
-except: pass
+                # Try to run the test
+                return f(*args, **kwargs)
+            except BaseException as error:
+                if errclass in str(type(error)):
+                    # If exception of given type happens
+                    # just swallow it and raise pytest.Skip with given reason
+                    pytest.skip(reason)
+                else: raise Error(error)
+        return wrapper
+
+    return decorator_func
+#===============================================================================
+
+
+import inspect
+#===============================================================================
+def assert_docstring(function):
+    """
+    Check if the docstring of a given function contains documentation for all of its input arguments.
+    
+    Parameters
+    ----------
+    function : callable
+        The function to check.
+    
+    Raises
+    ------
+    AssertionError
+        If the docstring does not contain documentation for all of the function's input arguments.
+    """
+    input_args = inspect.getfullargspec(function).args + inspect.getfullargspec(function).kwonlyargs
+    docstring = function.__doc__
+
+    for arg in input_args:
+        try:
+            assert arg in docstring
+        except: 
+            raise AssertionError(f'The argument "{arg}" is not documented.')
+#===============================================================================
 
 import dill as pickle
 

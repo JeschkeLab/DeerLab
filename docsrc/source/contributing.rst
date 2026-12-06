@@ -38,21 +38,22 @@ Here is how to set up DeerLab in a development environent and the basic workflow
 
 2. (Optional) Create a new Python virtual environment and activate it.
 
-3. Change to the directory of your clone. All commands are run in the top level directory where the ``setup.py`` file is located.
+3. Change to the directory of your clone. All commands are run in the top level directory where the ``pyproject.toml`` file is located.
 
-3. Install DeerLab in development mode with all development dependencies::
+4. Install DeerLab in editable (development) mode together with the test dependencies. Dependency groups require pip 25.1 or newer, so upgrade pip first::
 
-    python -m setup.py develop
+    python -m pip install --upgrade pip
+    python -m pip install -e . --group test
 
-4. Run the test suite with ``pytest`` to check that the fresh installation is working correctly::
+5. Run the test suite with ``pytest`` to check that the fresh installation is working correctly::
 
     pytest
 
-5. Start developing.
+6. Start developing.
 
-6. (Optional) Before proposing new changes run ``pytest`` again to make sure your functionality passes the original tests (and the new ones you have added).
+7. (Optional) Before proposing new changes run ``pytest`` again to make sure your functionality passes the original tests (and the new ones you have added).
 
-7. Push you changes to your forked repository and open a new PR on GitHub. Your changes will be again automatically
+8. Push you changes to your forked repository and open a new PR on GitHub. Your changes will be again automatically
    tested, and if all tests pass then it will require the approval of DeerLab's core development team to finally merge
    your contribution into the source code.
 

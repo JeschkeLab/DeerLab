@@ -4,6 +4,7 @@
 [![Website](https://img.shields.io/website?down_message=offline&label=Documentation&up_message=online&url=https%3A%2F%2Fjeschkelab.github.io%2FDeerLab%2Findex.html)](https://jeschkelab.github.io/DeerLab/)
 [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/deerlab)](https://www.python.org/downloads/)
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/deerlab?color=brightgreen)
+[![DOI](https://img.shields.io/badge/DOI-10.5194%2Fmr--1--209--2020-blue)](https://doi.org/10.5194/mr-1-209-2020)
 
 ## About
 
@@ -15,21 +16,52 @@ The documentation can be found [here](https://jeschkelab.github.io/DeerLab/index
 The early versions of DeerLab (up to version 0.9.2) are written in MATLAB. The old MATLAB codebase is archived and can be found [here](https://github.com/JeschkeLab/DeerLab-Matlab).
 
 A graphical user interface (GUI) for processing DEER data using DeerLab is now available as a separate package called [DeerAnalysis](https://github.com/JeschkeLab/DeerAnalysis).
-## Requirements
 
-DeerLab is available for Windows, Mac and Linux systems and requires **Python 3.9** to **3.13**
+## Installation
 
-All additional dependencies are automatically downloaded and installed during the setup.
- 
-## Setup
+DeerLab runs on Windows, macOS and Linux and requires **Python 3.10 to 3.14**. We recommend installing it into a [virtual environment](https://docs.python.org/3/library/venv.html).
 
-A pre-built distribution can be installed from the PyPI repository using `pip`.
+### Installing DeerLab
 
-From a terminal (preferably with admin privileges) use the following command to install from PyPI:
+Install the latest release from [PyPI](https://pypi.org/project/DeerLab/). All required dependencies are installed automatically.
 
     python -m pip install deerlab
 
-More details on the installation and updating of DeerLab can be found [here](https://jeschkelab.github.io/DeerLab/installation.html).
+To upgrade an existing installation to the latest release:
+
+    python -m pip install --upgrade deerlab
+
+More details on installing and updating DeerLab are in the [installation guide](https://jeschkelab.github.io/DeerLab/installation.html).
+
+### Installing for development
+
+To work on DeerLab itself, clone the repository and install it in editable mode, so that changes to the source code take effect without reinstalling. The `--group test` option also installs the tools needed to run the test suite. Dependency groups require pip 25.1 or newer, so upgrade pip first:
+
+    git clone https://github.com/JeschkeLab/DeerLab.git
+    cd DeerLab
+    python -m pip install --upgrade pip
+    python -m pip install -e . --group test
+
+Then run the test suite from the top-level directory of the repository:
+
+    pytest
+
+See the [contributing guide](https://jeschkelab.github.io/DeerLab/contributing.html) for the development workflow.
+
+### Installing for building the documentation
+
+The documentation is built with [Sphinx](https://www.sphinx-doc.org/). From the top-level directory of a clone (see above), install DeerLab together with Sphinx and its extensions:
+
+    python -m pip install --upgrade pip
+    python -m pip install -e . --group docs
+
+The equations in the documentation are rendered with LaTeX, so you also need a LaTeX distribution such as [TeX Live](https://tug.org/texlive/) or [MiKTeX](https://miktex.org/), which provide the `latex`, `dvipng` and `dvisvgm` tools that Sphinx uses.
+
+Then build the HTML documentation into the `docs` folder:
+
+    sphinx-build -b html docsrc/source docs
+
+Building the example gallery runs all examples and can take a long time. To skip it, add `-D plot_gallery=0`. More details are in [docsrc/README.md](https://github.com/JeschkeLab/DeerLab/blob/main/docsrc/README.md).
 
 ## Citing DeerLab
 
@@ -57,6 +89,6 @@ Here is the citation in bibtex format:
 
 ## License
 
-DeerLab is licensed under the [MIT License](LICENSE).
+DeerLab is licensed under the [MIT License](https://github.com/JeschkeLab/DeerLab/blob/main/LICENSE).
 
 Copyright © 2019-2026: Luis Fábregas Ibáñez, Stefan Stoll, Hugo Karas, Gunnar Jeschke, and [other contributors](https://github.com/JeschkeLab/DeerLab/contributors).

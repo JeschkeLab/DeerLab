@@ -8,21 +8,11 @@ In order to compile the documentation the following steps must be followed:
 
 1) Install and setup [Python](https://www.python.org/)
 
-2) Install DeerLab from source (see [installation instructions](https://jeschkelab.github.io/DeerLab/installation.html))
+2) From the top-level directory of the repository, install DeerLab from source together with Sphinx and the Sphinx extensions listed in the `docs` dependency group of `pyproject.toml` (requires pip 25.1 or newer)
 
-3) Install Sphinx and Sphinx extensions
+        python -m pip install -e . --group docs
 
-        pip install sphinx
-        pip install furo
-        pip install sphinxcontrib-httpdomain
-        pip install sphinx-gallery
-        pip install sphinxcontrib-ghcontributors
-        pip install sphinx-issues
-        pip install sphinx-copybutton 
-        pip install numpydoc
-        pip install sphinx-design
-
-5) Download and install [dvisvgm](https://dvisvgm.de/Downloads/).
+3) Install a LaTeX distribution such as [TeX Live](https://tug.org/texlive/) or [MiKTeX](https://miktex.org/). The equations are rendered with `latex` and then converted to images with `dvipng` on Windows or [dvisvgm](https://dvisvgm.de/) on other systems; make sure these tools are installed and on your `PATH`.
 
 ### Runnning the Sphinx builder
 

@@ -9,6 +9,7 @@ on:
       - '.github/workflows/deploy_ghpages.yml'
       - '.github/workflows/docs_PR.yml'
       - '.github/workflows/examples_PR.yml'
+      - 'pyproject.toml'
 
 permissions:
   contents: read
@@ -21,19 +22,19 @@ jobs:
   docsbuild:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python 3.13
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.13'
           cache: 'pip'
-          cache-dependency-path: setup.py
+          cache-dependency-path: pyproject.toml
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install furo numpydoc sphinx-gallery sphinxcontrib-httpdomain sphinxcontrib-ghcontributors sphinx-issues sphinx-copybutton sphinx sphinx-design .
+          python -m pip install . --group docs
           sudo apt-get update -y
           sudo apt-get install -y latexmk texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended
 

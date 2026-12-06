@@ -1,6 +1,6 @@
 # distancerange.py - DeerAnalysis distance axis constructor
 # ------------------------------------------------------------------------
-# This file is a part of DeerLab. License is MIT (see LICENSE.md). 
+# This file is a part of DeerLab. License is MIT (see LICENSE). 
 # Copyright(c) 2019-2023: Luis Fabregas, Stefan Stoll and other contributors.
 import numpy as np
 
