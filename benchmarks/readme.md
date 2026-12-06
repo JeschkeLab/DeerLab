@@ -33,10 +33,10 @@ The full suite takes about 2 minutes.
 
 ## Example Usage
 
-Install the requirements:
+Install DeerLab in editable mode with the `test` dependency group (requires pip 25.1 or newer):
 
 ```bash
-pip install -r benchmarks/requirements.txt
+pip install -e . --group test
 ```
 
 Run the benchmark set from the repository root:
