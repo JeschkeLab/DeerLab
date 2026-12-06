@@ -3,7 +3,7 @@
 License
 -------
 
-Copyright (c) 2019-2023 Luis Fábregas Ibáñez, Stefan Stoll, and others
+Copyright (c) 2019-2024 Luis Fabregas, Stefan Stoll, Gunnar Jeschke, and other contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -37,25 +37,25 @@ The ``Parameter`` object
 The ``Parameter`` object contains all the information related to a particular parameter, namely 
 
 Boundaries (``<parameter>.lb`` and ``<parameter>.ub``)
-    The upper/lower bounds of the parameter that constrain the parameter values during fitting and optimization. Built-in models models will have pre-defined boundaries, while newly constructed models will have fully unbounded parameters. A parameter is considered unbounded when any of its bounds is set to plus/minus infinity (using the Numpy infinity ``np.inf``). 
-    Note that boundaries do not prevent the model from being :ref:`evaluated <modeling_evaluation>` outside the them. 
+    The upper/lower bounds of the parameter that constrain the parameter values during fitting and optimization. Built-in models will have pre-defined boundaries, while newly constructed models will have fully unbounded parameters. A parameter is considered unbounded when any of its bounds is set to plus/minus infinity (using the NumPy infinity ``np.inf``).
+    Note that boundaries do not prevent the model from being :ref:`evaluated <modeling_evaluation>` outside them.
 
 Start values (``<parameter>.par0``)
-    The start values at which the parameters search start during fitting and optimization. Must be initialized within the boundaries. Built-in models will have pre-defined start values, but newly constructed models will not. Start values are required for fitting. If not specified in the model, the start values will be requested when trying to fit the model. 
+    The start values at which the parameter search starts during fitting and optimization. Must be initialized within the boundaries. Built-in models will have pre-defined start values, but newly constructed models will not. Start values are required for fitting. If not specified in the model, the start values will be requested when trying to fit the model. 
 
 Linearity (``<parameter>.linear``)
-    Whether the parameter is linear (``True``) or non-linear (``False``). In DeerLab, the distinction between linear and non-linear parameters is essential. It allows DeerLab to apply specialized solvers (such as separable non-linear least squares) to find accurate parameter estimates optimally. This attribute is non-editable and is set internally by the model operation functions (see the preceding sections).  
+    Whether the parameter is linear (``True``) or non-linear (``False``). In DeerLab, the distinction between linear and non-linear parameters is essential. It allows DeerLab to apply specialized solvers (such as separable non-linear least squares) to find accurate parameter estimates optimally. This attribute is non-editable and is set internally by the model construction and operation functions (see the following sections).
 
 Freezing (``<parameter>.frozen``)
-    Whether a parameter is frozen to a specific value. Freezing refers to setting a parameter to a static value and to be omitted during the fitting routines. A parameter can be frozen to a certain value by using the method ``<parameter>.freeze(value)``, and set back by using the ``<parameter>.unfreeze()``. If a parameter is frozen, it will have an additional attribute ``<parameter>.value`` containing the value at which the parameter has been frozen. 
-    Note that freezing does not prevent the model to be :ref:`evaluated <modeling_evaluation>` at values different than the one at which a parameter has been frozen.
+    Whether a parameter is frozen to a specific value. Freezing refers to setting a parameter to a static value and to be omitted during the fitting routines. A parameter can be frozen to a certain value by using the method ``<parameter>.freeze(value)``, and set back by using the ``<parameter>.unfreeze()`` method. If a parameter is frozen, it will have an additional attribute ``<parameter>.value`` containing the value at which the parameter has been frozen. 
+    Note that freezing does not prevent the model from being :ref:`evaluated <modeling_evaluation>` at values different from the one at which a parameter has been frozen.
 
 Documentation (``<parameter>.description`` and ``<parameter>.unit``)
-    These attributes serve documentation and information purposes and do not affect neither the evaluation nor fitting of the model. Both can be edited as strings; ``<parameter>.description`` contains a brief description of the parameter and ``<parameter>.unit`` contains the SI units of the parameter if any. For newly constructed models, both attributes are set to ``None`` and need ot be manually filled. 
+    These attributes serve documentation and information purposes and affect neither the evaluation nor the fitting of the model. Both can be edited as strings; ``<parameter>.description`` contains a brief description of the parameter and ``<parameter>.unit`` contains the units of the parameter, if any. For newly constructed models, both attributes are set to ``None`` and need to be manually filled.
 
-A summary of the model and all its parameters and related attributes can be quickly accessed by printing the ``Model`` object. For example :: 
+A summary of the model and all its parameters and related attributes can be quickly accessed by printing the ``Model`` object. For example ::
 
-    >>>print(dl.dd_gauss)
+    >>> print(dl.dd_gauss)
     Description: Gaussian distribution model
     Signature: (r, mean, std)
     Constants: [r]
@@ -72,17 +72,18 @@ A summary of the model and all its parameters and related attributes can be quic
 Modifying parameter attributes
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Any editable parameter attribute can be modified by simple assigning the new value to the corresponding attribute. For example: ::
+Any editable parameter attribute can be modified by simply assigning the new value to the corresponding attribute. For example: ::
 
-    model = dl.dd_gauss
+    from copy import deepcopy
+    model = deepcopy(dl.dd_gauss)  # work on a copy of the built-in model
     # Set a new value for the `mean` parameter upper boundary
-    model.mean.ub = 10    
+    model.mean.ub = 10
     # Set a start value for the `std` parameter
-    model.std.par0 = 10    
+    model.std.par0 = 0.5
 
 The ``set`` method allows the assignment of multiple new attribute values to the same parameter. The attributes are specified as keywords and the values as arguments. For example: ::
 
-    # Set a new boundaries and start value for the `mean` parameters
+    # Set new boundaries and a start value for the `mean` parameter
     model.mean.set(lb=0, ub=10, par0=5, description='Mean value of a Gaussian')
 
 
@@ -175,7 +176,7 @@ Models with linear parameters
 Linear parameters do not take part in the non-linear function of the model and hence must be declared after the non-linear part of the model has been constructed (as described in the previous section). Using the ``addlinear`` method of the ``Model`` class, we can introduce any number of linear parameters to the model. The ``addlinear`` method takes the name of the parameter as its first argument. Other attributes of the linear parameter (such as boundaries) can be specified as additional keyword arguments. 
 It is important to note that the order in which the parameters are introduced must match the shape of the matrix returned by ``nonlinear_fcn``.
 
-Additionally, DeerLab introduces another distinction between linear parameters. In addition, linear parameters can be defined in scalar or vector form. 
+Additionally, DeerLab distinguishes between two kinds of linear parameters: they can be defined in scalar or vector form.
 
 
 Adding linear parameters in scalar form
@@ -205,12 +206,12 @@ For example, let's consider a bimodal Gaussian function given by:
 
 .. math:: y = w_1\exp\left(-\frac{(x - \langle x \rangle_1)^2}{2\sigma_1^2} \right) + w_2\exp\left(-\frac{(x - \langle x \rangle_2)^2}{2\sigma_2^2} \right)
 
-where `\langle x \rangle_n` are the centers, `\sigma_n` the width, and `w_n` the amplitudes of the Gaussian components. First, we need to bring this in the form `y = A(\theta_\mathrm{nonlin})\theta_\mathrm{lin}`, we can write the model function above in a linear algebra form 
+where `\langle x \rangle_n` are the centers, `\sigma_n` the widths, and `w_n` the amplitudes of the Gaussian components. First, we need to bring this into the form `y = A(\theta_\mathrm{nonlin})\theta_\mathrm{lin}`. For this, we can write the model function above in a linear algebra form
 
 .. math::
 
     y = \begin{bmatrix}
-            \exp\left(-\frac{(x - \langle x \rangle_1)^2}{2\sigma_1^2} \right) \\
+            \exp\left(-\frac{(x - \langle x \rangle_1)^2}{2\sigma_1^2} \right) &
             \exp\left(-\frac{(x - \langle x \rangle_2)^2}{2\sigma_2^2} \right)
         \end{bmatrix}
     \begin{bmatrix} w_1 \\ w_2   \end{bmatrix} 
@@ -224,7 +225,7 @@ Therefore, we could define the following function: ::
     def bigaussian_fcn(center1,std1,center2,std2):
         gauss1 = np.exp(-(x-center1)**2/(2*std1**2)) # First Gaussian component
         gauss2 = np.exp(-(x-center2)**2/(2*std2**2)) # Second Gaussian component
-        Anonlin = np.vstack([gauss1,gauss2]) # Stack them vertically into a matrix
+        Anonlin = np.column_stack([gauss1,gauss2]) # Stack them as columns of a matrix
         return Anonlin
     # Construct the model
     bigauss = dl.Model(bigaussian_fcn)
@@ -232,7 +233,7 @@ Therefore, we could define the following function: ::
     bigauss.addlinear('weight1', lb=0)
     bigauss.addlinear('weight2', lb=0)
 
-As before, we can check the state of the model by printing the ``mymodel`` object: ::
+As before, we can check the state of the model by printing the ``bigauss`` object: ::
 
     >>> print(bigauss)
     Description: None
@@ -286,7 +287,7 @@ For example, let us construct a model describing the Gaussian convolution of a n
 
         y(x,\sigma) = \int dz \exp\left(-\frac{(x-z)^2}{2\sigma^2} \right) P(z) = \int dz K(x,z) P(z)
 
-where `K(x,z,\sigma)` is the Gaussian kernel, and `P(z)` is the non-parametric distribution. Such an integral equation can be quickly be brought into matrix form 
+where `K(x,z)` is the Gaussian kernel, and `P(z)` is the non-parametric distribution. Such an integral equation can quickly be brought into matrix form
 
 .. math::
 
@@ -350,7 +351,7 @@ Models with constants
 
 Thus far, we have seen how to construct models that depend solely on model parameters. In some cases, however, we might want to have other variables (usually known) that are part of the definition of the model but do not need to be considered parameters. DeerLab refers to those as "constants", as they will remain unchanged during the fitting/optimization processes. 
 
-Constants can be defined in the non-linear function along with the other non-linear parameters. Constants need to be additionally specified   
+Constants can be defined in the non-linear function along with the other non-linear parameters. Constants need to be additionally specified
 during the model construction using the ``constants`` keyword argument :: 
 
     # Definition of the non-linear function of the model with constants
@@ -380,7 +381,7 @@ centered about `\langle x \rangle`, with a width given by `\sigma`. The function
 
 Let us print the model to examine the resulting model: ::
 
-    >>>print(xgauss)
+    >>> print(xgauss)
     Description: None
     Signature: (x, center, std)
     Constants: [x]
@@ -402,7 +403,7 @@ Model evaluation
 
 All ``Model`` objects can be called as normal functions by specifying the parameters and constants required by the model. These can be specified as positional and/or keyword arguments. If unsure of the model's parameter names or their order, the easiest way to get all the information required to call a model is to print the model object. For example ::
 
-    >>>print(xgauss)
+    >>> print(xgauss)
     Description: None
     Signature: (x, center, std)
     Constants: [x]
@@ -420,20 +421,20 @@ In the model printout, under ``Signature`` the exact signature of the model is g
 Calling with keyword arguments
 ******************************
 
-Keyword arguments provide a simple way of specifying model arguments without needing to know about their definition order. By using keyword-argument pairs, we can specify all model arguments in any order. In the example above,: ::
+Keyword arguments provide a simple way of specifying model arguments without needing to know about their definition order. By using keyword-argument pairs, we can specify all model arguments in any order. In the example above: ::
 
     # Define model parameters and constants
     axis = np.linspace(0,10,200)
-    mycenter = 5 
+    mycenter = 5
     mystd = 0.3
     # Evaluate using keyword arguments
-    y = model(x=axis, std=mystd, center=mycenter)
+    y = xgauss(x=axis, std=mystd, center=mycenter)
 
 
 Calling with positional arguments
 *********************************
 
-Positional arguments do not require knowledge of the parameters'/constants' names but of the order, they are defined.
+Positional arguments do not require knowledge of the parameters'/constants' names, but of the order in which they are defined.
 In the example above, we would need to first pass ``x``, ``center`` and ``std`` in that exact order :: 
 
     # Define model parameters and constants
@@ -473,13 +474,13 @@ In DeerLab, we refer to a merge of models to combine a series of models and thei
    :width: 40%
    :align: center
 
-For example, take three models, ``model1``, ``model3``, and ``model3`` (illustrated above), to be merged. Each model has a series of parameters ``param(#)`` and a corresponding response/output ``responseN``. To merge the models and their responses, we must call the ``merge`` function and pass all models to be merged. The function will return the new merged model :: 
+For example, take three models, ``model1``, ``model2``, and ``model3`` (illustrated above), to be merged. Each model has a series of parameters ``param(#)`` and a corresponding response/output ``responseN``. To merge the models and their responses, we must call the ``merge`` function and pass all models to be merged. The function will return the new merged model :: 
 
     newmodel = dl.merge(model1, model2, model3)
 
-Upon merging to any input model not possessing linear parameters, a single ``scale`` linear parameter will be added to it to ensure that the mathematical model structure of the output model holds. 
+Upon merging, to any input model not possessing linear parameters, a single ``scale`` linear parameter will be added to it to ensure that the mathematical model structure of the output model holds. 
 
-As the names of the parameters of all the input models are inherited, to avoid duplicate parameter names, a numeric suffix ``_N``` will always be added to all parameter names (``N`` indicating the index of the model it originated from). Thus, suffix ``_1`` for all parameters from the first model passed on to ``merge``, ``_2`` for all parameters from the second model passed on to ``merge``, and so on (see the illustration above).  
+As the names of the parameters of all the input models are inherited, to avoid duplicate parameter names, a numeric suffix ``_N`` will always be added to all parameter names (``N`` indicating the index of the model it originated from). Thus, suffix ``_1`` for all parameters from the first model passed on to ``merge``, ``_2`` for all parameters from the second model passed on to ``merge``, and so on (see the illustration above).  
 
 
 If the new model ``newmodel`` is called with the appropriate parameters, it will return a list of responses instead of a single one. The list will contain the responses of the original models used in the merging in the same order as the model was specified. ::
@@ -499,9 +500,9 @@ Let us take a straightforward example, where we merge two Gaussian models, takin
 
 As always, we can check the results of the operation by printing the model for a summary: :: 
 
-    >>>print(mergemodel)
+    >>> print(mergegauss)
     Description: None
-    Signature: (center_1, width_1, center_2, width_2, scale_1, scale_2)
+    Signature: (center_1, std_1, center_2, std_2, scale_1, scale_2)
     Constants: []
     Parameter Table: 
     ========== ======= ======= ======= ======== ======== ====== ================ 
@@ -516,35 +517,35 @@ As always, we can check the results of the operation by printing the model for a
     ========== ======= ======= ======= ======== ======== ====== ================ 
 
 
-We can see that the merge has been successful. The model now takes the parameters of both ``gauss`` models, and their names have been adapted with the respective suffixes as described above. Now we can call the ``mergemodel`` to get both Gaussians responses, both centered equally, but the second being twice as broad as the first one: ::
+We can see that the merge has been successful. The model now takes the parameters of both ``gauss`` models, and their names have been adapted with the respective suffixes as described above. Now we can call the ``mergegauss`` model to get both Gaussian responses, both centered equally, but the second being twice as broad as the first one: ::
 
-    # Evaluate the model to get both Gaussians 
-    gaussian1, gaussian2 = mergemodel(center_1=4, width_1=0.3, scale_1=1,
-                                      center_2=4, width_1=0.6, scale_2=1) 
+    # Evaluate the model to get both Gaussians
+    gaussian1, gaussian2 = mergegauss(center_1=4, std_1=0.3, scale_1=1,
+                                      center_2=4, std_2=0.6, scale_2=1)
 
 We can double-check that the responses are correct by comparing the ``gaussian1`` and ``gaussian2`` to the responses of the original ``gauss`` model evaluated with the parameter subsets and seeing that they are equal. 
 
 Linear combinations
 *******************
 
-The :ref:`mathematical structure <model_function>` of the plain models does not allow the definition of model function consisting of sums of terms. DeerLab provides the function ``lincombine`` to generate models, whose output/response is a linear combination of the outputs of the input models.  
+The :ref:`mathematical structure <model_function>` of the plain models does not allow the definition of model functions consisting of sums of terms. DeerLab provides the function ``lincombine`` to generate models, whose output/response is a linear combination of the outputs of the input models.  
 
 .. image:: ./images/modeling_guide_lincombine.png
    :width: 40%
    :align: center
 
-For example, take three models, ``model1``, ``model3``, and ``model3`` (illustrated above), to be linearly combined. Each model has a series of parameters ``param(#)`` and a corresponding response/output ``responseN``. To merge the models and their responses, we must call the ``lincombine`` function and pass all models to be linearly combined. The function will return the new linearly combined model :: 
+For example, take three models, ``model1``, ``model2``, and ``model3`` (illustrated above), to be linearly combined. Each model has a series of parameters ``param(#)`` and a corresponding response/output ``responseN``. To combine the models and their responses, we must call the ``lincombine`` function and pass all models to be linearly combined. The function will return the new linearly combined model :: 
 
     newmodel = dl.lincombine(model1, model2, model3)
 
-Upon merging to any input model not possessing linear parameters, a single ``scale`` linear parameter will be added to it to ensure that the mathematical model structure of the output model holds. 
-As in the ``merge`` function, since the names of the parameters of all the input models are inherited, to avoid duplicate parameter names, a numeric suffix ``_N``` will always be added to all parameter names (``N`` indicating the index of the model it originated from). Thus, suffix ``_1`` for all parameters from the first model passed on to ``lincombine``, ``_2`` for all parameters from the second model passed on to ``lincombine``, and so on (see the illustration above).  
+Upon combining, to any input model not possessing linear parameters, a single ``scale`` linear parameter will be added to it to ensure that the mathematical model structure of the output model holds.
+As in the ``merge`` function, since the names of the parameters of all the input models are inherited, to avoid duplicate parameter names, a numeric suffix ``_N`` will always be added to all parameter names (``N`` indicating the index of the model it originated from). Thus, suffix ``_1`` for all parameters from the first model passed on to ``lincombine``, ``_2`` for all parameters from the second model passed on to ``lincombine``, and so on (see the illustration above).  
 
 
 If the new model ``newmodel`` is called with the appropriate parameters, it will return a new response, which will be the sum of responses of all the original models ::
 
     newresponse = newmodel(*parameters) 
-    # newresponse = response1 + response1 + response3
+    # newresponse = response1 + response2 + response3
 
 The relative weighting of the responses is (typically) controlled by the linear parameters of the individual linearly combined models. However, it might be necessary to introduce non-linear weighting parameters for the linear combination in certain situations. 
 
@@ -552,12 +553,12 @@ The relative weighting of the responses is (typically) controlled by the linear 
    :width: 45%
    :align: center
 
-The function ``lincombine`` allows adding non-linear weighting parameters via the ``addweights`` keyword. Enabling this will result in the new linearly combined model ``newmodel`` to be returned with three additional non-linear parameters ``weight_N`` for each combined model and its response.
+The function ``lincombine`` allows adding non-linear weighting parameters via the ``addweights`` keyword. Enabling this will result in the new linearly combined model ``newmodel`` being returned with an additional non-linear parameter ``weight_N`` for each combined model and its response.
 
 If the new model ``newmodel`` is called with the appropriate parameters, it will now return a new response, which will be the weighted sum of responses of all the original models ::
 
     newresponse = newmodel(*parameters) 
-    # newresponse = weight1*response1 + weight2*response1 + weight3*response3
+    # newresponse = weight1*response1 + weight2*response2 + weight3*response3
 
 Example: Bimodal Gaussian as a linear combination
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -569,9 +570,9 @@ In this example, let us construct the model of a bimodal Gaussian from the linea
 
 As always, we can check the results of the operation by printing the model for a summary: :: 
 
-    >>>print(bigauss)
+    >>> print(bigauss)
     Description: None
-    Signature: (center_1, width_1, center_2, width_2, scale_1, scale_2)
+    Signature: (center_1, std_1, center_2, std_2, scale_1, scale_2)
     Constants: []
     Parameter Table: 
     ========== ======= ======= ======= ======== ======== ====== ================ 
@@ -585,14 +586,14 @@ As always, we can check the results of the operation by printing the model for a
     scale_2        0       1     inf   linear     No     None   Scaling factor  
     ========== ======= ======= ======= ======== ======== ====== ================ 
 
-We can see that the merge has been successful. The model now takes the parameters of both ``gauss`` models, and their names have been adapted with the respective suffixes described above—the newly introduced linear parameters ``scale_1`` and ``scale_2`` work as linear combination weights. 
+We can see that the linear combination has been successful. The model now takes the parameters of both ``gauss`` models, and their names have been adapted with the respective suffixes described above. The newly introduced linear parameters ``scale_1`` and ``scale_2`` work as linear combination weights.
 
 
-Now we can evaluate the bimodal Gauss model by calling ``bigauss``, for instance in a case where the second Gaussian is weighted doubly in the linear combination with respect to the first one :: 
+Now we can evaluate the bimodal Gaussian model by calling ``bigauss``, for instance in a case where the second Gaussian is weighted doubly in the linear combination with respect to the first one ::
 
-    # Evaluate linearly combined bimodal Gaussian 
-    bigaussian = mergemodel(center_1=4, width_1=0.3, scale_1=1,
-                            center_2=4, width_1=0.6, scale_2=2) 
+    # Evaluate linearly combined bimodal Gaussian
+    bigaussian = bigauss(center_1=4, std_1=0.3, scale_1=1,
+                         center_2=4, std_2=0.6, scale_2=2)
 
 
 Example: Weighted linear combination of two non-parametric distributions
@@ -605,7 +606,7 @@ In this example, we will construct a model describing a linear combination of tw
 
 and we can check the resulting model ::
 
-    >>>print(combmodel)
+    >>> print(combmodel)
     Description: None
     Signature: (sigma_1, weight_1, sigma_2, weight_2, dist_1, dist_2)
     Constants: []
@@ -616,9 +617,9 @@ and we can check the resulting model ::
     sigma_1     -inf     -       inf   nonlin     No     None   None              
     weight_1       0       1     inf   nonlin     No     None   Weighting factor  
     sigma_2     -inf     -       inf   nonlin     No     None   None              
-    weight_2       0       1     inf   nonlin     No     None   Weighting factor  
-    scale_1        0       1     inf   linear     No     None   Scaling factor    
-    scale_2        0       1     inf   linear     No     None   Scaling factor    
+    weight_2       0       1     inf   nonlin     No     None   Weighting factor
+    dist_1         0     -       inf   linear     No     None   None
+    dist_2         0     -       inf   linear     No     None   None
     ========== ======= ======= ======= ======== ======== ====== ================== 
 
 
@@ -640,13 +641,12 @@ Take the example illustrated above with a ``model`` model and a series of parame
 
 The output model ``newmodel`` will have a new parameter ``newparam`` instead of the ``paramA``, ``paramF``, ``paramM`` parameters. With ``link``, several linking operations can be performed by specifying multiple keyword-argument pairs ::
 
-    # Perform three linking operation on the model
+    # Perform three linking operations on the model
     newmodel = dl.link(model, newparam1=paramlist1, newparam2=paramlist2, newparam3=paramlist3)
 
 Example: Two Gaussians of equal width 
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-s
 To enforce equality of widths for the two Gaussians in the ``bigauss`` model, we must link the ``std1`` and ``std2`` parameters together. Since there will only be one width parameter in the linked model, we will assign the link to a new ``std`` parameter :: 
 
     # Link the width parameters 
@@ -654,7 +654,7 @@ To enforce equality of widths for the two Gaussians in the ``bigauss`` model, we
 
 and check the model by printing it :: 
 
-    >>>print(bigauss_linked)
+    >>> print(bigauss_linked)
     Description: None
     Signature: (center1, std, center2, weight1, weight2)
     Constants: []
@@ -673,24 +673,24 @@ and check the model by printing it ::
 The model now has the new ``std`` parameter instead of the ``std1`` and ``std2`` parameters. The linkage can be checked by comparing the two models ::
 
     # Evaluate the original model
-    response_unlinked = bigauss(center1=5, std1=0.3, amplitude1=1,
-                                center2=3, std2=0.3, amplitude1=2)
+    response_unlinked = bigauss(center1=5, std1=0.3, weight1=1,
+                                center2=3, std2=0.3, weight2=2)
     # Evaluate the linked model
-    response_linked = bigauss(center1=5, amplitude1=1, std=0.3
-                              center2=3, amplitude1=2)
+    response_linked = bigauss_linked(center1=5, weight1=1, std=0.3,
+                                     center2=3, weight2=2)
 
 
 Relating
 ********
 
-Similar to linking but more generally is the related operation. DeerLab refers to relating to the introduction of any functional relationship between two or more parameters. Using the ``relate`` function, DeerLab can introduce such relationships. 
+Similar to linking, but more general, is the relate operation. DeerLab refers to relating as the introduction of any functional relationship between two or more parameters. Using the ``relate`` function, DeerLab can introduce such relationships. 
 
 
 .. image:: ./images/modeling_guide_relate.png
    :width: 50%
    :align: center
 
-Take the example illustrated above with a ``model`` model and a series of parameters ``param(#)``. Assume that we know that ``paramA`` depends on the ``paramF`` parameter. The relating operation will create a new model, where ``paramA`` has been removed and its value is given by some function of the value ``paramF`` parameter. The response of the new model will remain unchanged with respect to the original one. 
+Take the example illustrated above with a ``model`` model and a series of parameters ``param(#)``. Assume that we know that ``paramA`` depends on the ``paramF`` parameter. The relating operation will create a new model, where ``paramA`` has been removed and its value is given by some function of the value of the ``paramF`` parameter. The response of the new model will remain unchanged with respect to the original one. 
 
 
 The ``relate`` function employs the following syntax: first, it takes the model where the operation takes place; second, it takes keyword-argument pairs. The keyword denotes the parameter which is to be deleted and substituted by the function. The argument must be a callable function (e.g., a ``lambda`` function), whose arguments must be valid parameter names, and which returns the value to be set for the assigned parameter :: 
@@ -698,7 +698,7 @@ The ``relate`` function employs the following syntax: first, it takes the model 
     # Relate paramA to paramF 
     newmodel = dl.relate(model, paramA = lambda paramF: fcn(paramF))
 
-The output model ``newmodel`` will have a parameter less for relate operation performed. Several functional relationships can be defined by specifying multiple keyword-argument pairs ::
+The output model ``newmodel`` will have one parameter less for each relate operation performed. Several functional relationships can be defined by specifying multiple keyword-argument pairs ::
 
     # Define three functional relationships in the model
     newmodel = dl.relate(model, paramA = lambda paramF: fcn1(paramF),
@@ -720,7 +720,7 @@ To enforce the functional relationship between the widths of the two Gaussians i
 
 and check the model by printing it :: 
 
-    >>>print(bigauss_related)
+    >>> print(bigauss_related)
     Description: None
     Signature: (center1, std1, center2, weight1, weight2)
     Constants: []
@@ -735,7 +735,7 @@ and check the model by printing it ::
     weight2       0     -       inf   linear     No     None   None         
     ========= ======= ======= ======= ======== ======== ====== ============= 
 
-The ``std1`` parameter has been removed from the parameter list as it is now given twice the value of ``std2``.
+The ``std1`` parameter has been removed from the parameter list as it is now given by twice the value of ``std2``.
 
 Adding isolated non-linear parameters
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -751,26 +751,28 @@ If two model parameters ``paramA`` and ``paramB`` can be defined as different fu
 
 and the resulting model ``newmodel`` will now depend functionally on the ``paramext`` parameter instead of the ``paramA`` and ``paramB`` parameters.  
 
-Example: Two Gaussians with functionalized amplitudes
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Example: Two Gaussians with functionalized centers
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-For this example, we will model a bimodal Gaussian function where the amplitudes of the two Gaussian components can be modeled via some function. We will use the ``bigauss`` from :ref:`a previous example <modeling_example2>` as the basis model. 
+For this example, we will model a bimodal Gaussian function where the centers of the two Gaussian components can be modeled via some function. We will use the ``bigauss`` from :ref:`a previous example <modeling_example2>` as the basis model.
 
-Let us assume that the amplitudes `a_1` and `a_2` of the two Gaussians can be modeled as follows: 
+Let us assume that the centers `\langle x \rangle_1` and `\langle x \rangle_2` of the two Gaussians are placed symmetrically around a midpoint `x_0`, separated by a known distance of 2:
 
-.. math:: a_1 = k(1-k) 
+.. math:: \langle x \rangle_1 = x_0 - 1
 
-.. math:: a_2 = 1 - a_1 
+.. math:: \langle x \rangle_2 = x_0 + 1
 
-where `k` is some constant that parametrizes the amplitudes. We can now implement the functionalization of ``amplitude1`` and ``amplitude2``. Since the constant `k` is not part of the model, we need to add the non-linear parameter using the ``addnonlinear`` method, and then define the functional relationships via the ``relate`` function :: 
+where `x_0` is the parameter that determines both centers. Since `x_0` is not part of the model, we need to add the non-linear parameter using the ``addnonlinear`` method, and then define the functional relationships via the ``relate`` function ::
 
-    # Add the constant that parametrizes the amplitudes (defined in range 0-1) 
-    bigauss.addnonlinear('k', lb=0, ub=1)
+    # Add the midpoint that determines both centers
+    bigauss.addnonlinear('midpoint', lb=0, ub=10)
     # Define the functional relationships
-    bigauss_related = dl.relate(bigauss, amplitude1 = lambda k: k*(1-k),
-                                         amplitude2 = lambda amplitude1: 1-amplitude1)
+    bigauss_related = dl.relate(bigauss, center1 = lambda midpoint: midpoint - 1,
+                                         center2 = lambda midpoint: midpoint + 1)
 
-Even though we have added a new parameter, ``k`` to the model, we have removed both the ``amplitude1`` and ``amplitude2``, effectively reducing the number of parameters in the model. 
+Even though we have added a new parameter ``midpoint`` to the model, we have removed both ``center1`` and ``center2``, effectively reducing the number of parameters in the model.
+
+Note that ``relate`` can only be used with non-linear parameters.
 
 Copying 
 ******* 
@@ -781,7 +783,7 @@ Copying models is important when performing several model manipulations to avoid
     modelB = modelA # Assignment does not generate a copy 
     modelB.description = 'Copy' # Will also modify modelA
 
-    >>>print(modelA.description, modelB.description)
+    >>> print(modelA.description, modelB.description)
     'Copy', 'Copy'
 
 To fully copy a ``Model`` object it is recommended to use the ``deepcopy`` function from the ``copy`` module :: 
@@ -791,7 +793,7 @@ To fully copy a ``Model`` object it is recommended to use the ``deepcopy`` funct
     modelB = deepcopy(modelA) # deepcopy the model to a new variable 
     modelB.description = 'Copy' # Will not modify modelA
 
-    >>>print(modelA.description, modelB.description)
+    >>> print(modelA.description, modelB.description)
     'Original', 'Copy'
 
 

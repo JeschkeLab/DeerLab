@@ -1,8 +1,8 @@
 ## Compiling the documentation
 
-The DeerLab documentation/website is written in restructured-text (RST) format and built using [Sphinx](https://www.sphinx-doc.org/). In order to compile the source files of the documentation, several packages and programs are required. This is a summary of the steps to be taken before being able to compile the documentation.
+The DeerLab documentation/website is written in reStructuredText (RST) format and built using [Sphinx](https://www.sphinx-doc.org/). In order to compile the source files of the documentation, several packages and programs are required. This is a summary of the steps to be taken before being able to compile the documentation.
 
-### Installating required packages:
+### Installing required packages
 
 In order to compile the documentation the following steps must be followed:
 
@@ -14,19 +14,26 @@ In order to compile the documentation the following steps must be followed:
 
 3) Install a LaTeX distribution such as [TeX Live](https://tug.org/texlive/) or [MiKTeX](https://miktex.org/). The equations are rendered with `latex` and then converted to images with `dvipng` on Windows or [dvisvgm](https://dvisvgm.de/) on other systems; make sure these tools are installed and on your `PATH`.
 
-### Runnning the Sphinx builder
+### Running the Sphinx builder
 
-To build the documentation from the source, call the `Makefile` or `make.bat` scripts:
+The HTML output is written to the `docs/` folder at the top level of the repository.
+
+On Windows, call the `make.bat` script:
 
         # To compile using the cached data
-        ./docsrc/make.bat
+        .\docsrc\make.bat
         # To compile from scratch
-        ./docsrc/make.bat clean 
+        .\docsrc\make.bat clean 
 
-If the `sphinx-build` command is not found, the documentation can be built with the following command 
+On Linux and macOS, run the following from the `docsrc/` directory:
 
-        python -m sphinx.cmd.build -d ./cache -b html ./source ../docs
+        # To compile using the cached data
+        python -m sphinx -d ./cache -b html ./source ../docs
+        # To compile from scratch
+        python -m sphinx -E -b html ./source ../docs
 
-To skip running the examples with the Sphinx Gallery extension (can take very long on a first build), use the option `-D  plot_gallery=0`, e.g.
+Running `make html` from `docsrc/` also works, but writes the output to `docsrc/build/html` instead.
 
-        python -m sphinx.cmd.build -E -b html ./source ../docs -D  plot_gallery=0
+To skip running the examples with the Sphinx Gallery extension (can take very long on a first build), use the option `-D plot_gallery=0`, e.g.
+
+        python -m sphinx -E -b html ./source ../docs -D plot_gallery=0

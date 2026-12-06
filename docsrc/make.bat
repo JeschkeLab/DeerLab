@@ -5,13 +5,10 @@ pushd %~dp0
 REM Command file for Sphinx documentation
 
 if "%SPHINXBUILD%" == "" (
-	set SPHINXBUILD = sphinx-build
+	set SPHINXBUILD=sphinx-build
 )
-set SOURCEDIR = source
-set BUILDDIR = ../docs
-
-if "%1" == "" goto html
-if "%1" == "clean" goto clean
+set SOURCEDIR=source
+set BUILDDIR=../docs
 
 %SPHINXBUILD% >NUL 2>NUL
 if errorlevel 9009 (
@@ -22,21 +19,24 @@ if errorlevel 9009 (
 	echo.may add the Sphinx directory to PATH.
 	echo.
 	echo.If you don't have Sphinx installed, grab it from
-	echo.http://sphinx-doc.org/
+	echo.https://www.sphinx-doc.org/
 	exit /b 1
 )
+
+if "%1" == "" goto html
+if "%1" == "clean" goto clean
 
 %SPHINXBUILD% -M %1 %SOURCEDIR% %BUILDDIR% %SPHINXOPTS% %O%
 goto end
 
 REM Construct HTML code using cached environment if saved
 :html
-sphinx-build -d ./cache -b html ./source ../docs
+%SPHINXBUILD% -d ./cache -b html %SOURCEDIR% %BUILDDIR% %SPHINXOPTS% %O%
 goto end
 
 REM Construct HTML code from scratch
 :clean
-sphinx-build -E -b html ./source ../docs
+%SPHINXBUILD% -E -b html %SOURCEDIR% %BUILDDIR% %SPHINXOPTS% %O%
 
 
 :end

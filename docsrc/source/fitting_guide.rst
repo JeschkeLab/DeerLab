@@ -3,7 +3,7 @@
 Fitting Guide
 =========================================
 
-This guide will focus on the last step of the DeerLab workflow, i.e., the fitting. Due to the separation of non-linear parameters `\theta_\mathrm{nonlin}` and linear parameters `\theta_\mathrm{lin}` in the model structure of DeerLab, the program can use penalized separable non-linear least-squares to fit the model to the data. The fitting procedure aims to find the following optimization problem with the objective function 
+This guide will focus on the last step of the DeerLab workflow, i.e., the fitting. Due to the separation of non-linear parameters `\theta_\mathrm{nonlin}` and linear parameters `\theta_\mathrm{lin}` in the model structure of DeerLab, the program can use penalized separable non-linear least-squares to fit the model to the data. The fitting procedure aims to solve the following optimization problem with the objective function
 
 .. math::
 
@@ -22,7 +22,7 @@ and all subject to the boundary conditions defined in the model
     \theta_\mathrm{lb} \leq \theta_\mathrm{nonlin} \leq \theta_\mathrm{ub} \quad\quad \theta_\mathrm{lbl} \leq \theta_\mathrm{lin} \leq \theta_\mathrm{ubl} 
 
 
-The term `A(\theta_\mathrm{nonlin})` is the non-linear function of the model. A regularization penalty `\mathcal{R}(\theta_\mathrm{lin})` weighted by a regularization weight or parameter `\alpha`, and multiple additional arbitrary penalty terms `\mathcal{P}_i(\theta_\mathrm{nonlin},\theta_\mathrm{lin})` each weighted by its own penalty weight `\gamma_i`, can be added to this objective function if wanted
+The term `A(\theta_\mathrm{nonlin})` is the non-linear function of the model. A regularization penalty `\mathcal{R}(\theta_\mathrm{lin})` weighted by a regularization weight or parameter `\alpha`, and multiple additional arbitrary penalty terms `\mathcal{P}_i(\theta_\mathrm{nonlin},\theta_\mathrm{lin})` each weighted by its own penalty weight `\gamma_i`, can be added to this objective function if wanted.
 
 
 The ``fit`` function
@@ -49,7 +49,7 @@ The ``fit`` function (and other functions in the pipeline) employ the noise leve
     # Fit the model (with two constants) to the data
     result = dl.fit(model, y, constant1, constant2, noiselvl=0.05) 
 
-IF not specified, the program will estimate it from the dataset(s) directly using the :ref:`noiselevel` function. While, these estimates can be relatively accurate, it is better to specify the noise level if a trusted estimate is known.
+If not specified, the program will estimate it from the dataset(s) directly using the :ref:`noiselevel` function. While these estimates can be relatively accurate, it is better to specify the noise level if a trusted estimate is known.
 
 Fitting models with constants
 *****************************
@@ -74,29 +74,29 @@ Adding regularization
 ---------------------
 
 DeerLab includes the possibility to impose (Tikhonov) regularization based on the smoothness of the linear parameters in the model. By default, DeerLab will automatically check the condition number of the matrix returned by the non-linear part of the model and determine whether it is well-conditioned or not. If the matrix is ill-conditioned, the program will automatically enforce regularization upon the linear parameters. 
-Regularization can be manually be switched on/off via the ``reg`` param :: 
+Regularization can be manually switched on/off via the ``reg`` keyword argument ::
 
     # Enforce regularization 
     result = dl.fit(model, y, reg=True)
     # Disable regularization 
     result = dl.fit(model, y, reg=False)
 
-The regularization penalty weight (a.k.a regularization parameter) is optimally selected according to a given criterion (by default, the Akaike information criterion, AIC). There are different ways to control this process: 
+The regularization penalty weight (a.k.a. regularization parameter) is optimally selected according to a given criterion (by default, the Akaike information criterion, AIC). There are different ways to control this process: 
 
 Changing the selection functional 
 *********************************
 
-The regularization functional can be changed from the AIC to any built-in functionals via the `regparam` keyword argument. Changing it to another functional will only change how the regularization parameter is selected, but it still will be optimized. For example, to switch the selection functional from the AIC to generalized cross-validation (GCV) ::
+The regularization functional can be changed from the AIC to any built-in functional via the ``regparam`` keyword argument. Changing it to another functional will only change how the regularization parameter is selected, but it still will be optimized. For example, to switch the selection functional from the AIC to generalized cross-validation (GCV) ::
 
     # Fit the model to the data, using the GCV criterion 
     result = dl.fit(model,y, regparam='gcv')
 
-A list of the available selection functionals and their string names are given in the reference for ``fit``.
+A list of the available selection functionals and their string names is given in the reference for :ref:`fit`.
 
 Changing the optimization range
 ********************************
 
-When using selection functionals to optimize the regularization weights, a Brent-like algorithm searches the value that minimizes the given selection functional within a specific range. This range can be manually specified via the ``regparamrange`` keyword argument. It must be passed as a two-element list ``[regparam_lb, regparam_ub]`` with the search boundaries ::
+When using selection functionals to optimize the regularization weights, a search algorithm looks for the value that minimizes the given selection functional within a specific range. This range can be manually specified via the ``regparamrange`` keyword argument. It must be passed as a two-element list ``[regparam_lb, regparam_ub]`` with the search boundaries ::
 
     # Fit the model to the data, with a constrained regparam search range 
     result = dl.fit(model,y, regparamrange=[1e-5,1e-1])
@@ -118,7 +118,7 @@ Adding penalties
 DeerLab provides a flexible system for defining and adding penalties to the objective function of the ``fit`` function in the form of the ``Penalty`` objects, which can be passed to the ``penalties`` keyword argument of the ``fit`` function ::
 
     # Fit the model to the data with an additional penalty
-    result = dl.fit(model,y penalties=penalty)
+    result = dl.fit(model, y, penalties=penalty)
 
 Penalties are only added to the non-linear part of the separable non-linear least-squares objective function used in ``fit``. For the linear part, only Tikhonov regularization can be imposed (see the previous section). 
 
@@ -167,7 +167,7 @@ Upon constructing the penalty, the penalty weight is introduced in the backgroun
     # Set boundaries for the penalty weight
     penaltyobj.weight.set(lb=1e-5, ub=1e-1)
     # Set a new description for the penalty weight
-    penaltyobj.weight.desciption = 'A penalty weight'
+    penaltyobj.weight.description = 'A penalty weight'
 
 Example: Gaussian smoothness penalty
 *************************************
@@ -185,7 +185,7 @@ In this example, let us construct a penalty that imposes the smoothness of a Gau
     smoothness = dl.Penalty(smoothness_fcn,'aic')
 
     # Fit the model to the data with a smoothness penalty
-    result = dl.fit(gauss,y penalties=smoothness)
+    result = dl.fit(gauss, y, penalties=smoothness)
 
 
 Manually setting the penalty weight
@@ -196,7 +196,7 @@ By default, the program will use the specified selection functional to optimize 
     # Use a fixed penalty weight
     penaltyobj.weight.freeze(0.05)
     # Fit the model to the data
-    result = dl.fit(gauss,y penalties=penaltyobj)
+    result = dl.fit(gauss, y, penalties=penaltyobj)
 
 This will fix the value throughout the whole fitting approach and skip the outer optimization entirely (if no other penalties are passed). 
 
@@ -207,7 +207,7 @@ Examining the results
 
 A summary of the fit can be accessed by printing the ``FitResult`` object as returned by the ``fit`` function ::
 
-    >>>print(result)
+    >>> print(result)
     Goodness-of-fit: 
     ========= ============= ============ ==================== =======
      Dataset   Noise level   Reduced 𝛘2   Residual autocorr.   RMSD
@@ -217,7 +217,7 @@ A summary of the fit can be accessed by printing the ``FitResult`` object as ret
 
     Model parameters: 
     =========== ======= ========================= ======= ================ 
-     Parameter   Value   95%-Confidence interval   Units   Description     
+     Parameter   Value   95%-Confidence interval   Unit    Description
     =========== ======= ========================= ======= ================ 
      center      5.002   (4.995,5.010)             None    None            
      std         0.204   (0.196,0.212)             None    None            
@@ -233,7 +233,7 @@ Once the fitting routine is finished, the ``fit`` function will return a ``FitRe
 Estimated parameters (``FitResult.<param>``)
     The ``FitResult`` will contain an attribute ``<param>`` of the same name as each parameter in the model. This will be the estimated maximum likelihood estimator of the model parameter for the given data and penalties.   
 Estimated parameter uncertainty (``FitResult.<param>Uncert``)
-    The ``FitResult`` will contain an attribute ``<param>Uncert`` of the same name as each parameter in the model. This will contain the full uncertainty estimate of the parameter in the form of an ``UQResult`` object (see here for details).  
+    The ``FitResult`` will contain an attribute ``<param>Uncert`` of the same name as each parameter in the model. This will contain the full uncertainty estimate of the parameter in the form of a ``UQResult`` object (see the :ref:`uncertainty guide <uncertainty>` for details).
 Estimated model response (``FitResult.model``)
     It is the maximum likelihood estimate of the model's response. It can be computed as well from the model and the fitted parameter values. 
 Statistical descriptors (``FitResult.stats``)    
@@ -241,7 +241,7 @@ Statistical descriptors (``FitResult.stats``)
 Penalty and regularization weights (``FitResult.regparam`` and ``FitResult.penweights``)
     Contain the regularization and penalty values used to find the maximum likelihood estimator. 
 
-The fit of the model to the data can be quickly assessed by calling the ``FitResult.plot()`` method. Since the ``FitResult`` has not 
+The fit of the model to the data can be quickly assessed by calling the ``FitResult.plot()`` method. Since the ``FitResult`` has no
 information on the abscissa values of the data, these must be specified separately. Similarly, we can also specify a label for the abscissa. :: 
 
     # Plot the data and fit
@@ -261,11 +261,11 @@ function is a proper descriptor of the data. For each dataset analyzed, several 
 either the estimated noise level of that dataset or the one specified by the user. The ``Reduced 𝛘2`` value indicates how good the model fit 
 describes the data. Values close to one indicate a good fit of the data. The ``Residual autocorr.`` value (computed as `\vert 2 - d_\mathrm{DW} \vert`,
 where `d_\mathrm{DW}` is the Durbin–Watson statistic) indicates the degree of (first-order) autocorrelation in the fit residual. Values larger than 0.5 
-indicate a significant amount of autocorrelation, meaning that either the noise if not independent or that the model might not have fully captured all
+indicate a significant amount of autocorrelation, meaning that either the noise is not independent or that the model might not have fully captured all
 features in the data. The ``RMSD`` value does not provide any insight by itself, however, it can be used to compare the goodness-of-fit between different models.
 
 To facilitate the inspection of the goodness-of-fit, DeerLab will highlight with colors those values that indicate a potential failure of the analysis.
-If either or both the ``Reduced 𝛘2`` or ``Residual autocorr.`` values are highlighted in yellow, this indicates that there is the significant possibility
+If either or both the ``Reduced 𝛘2`` or ``Residual autocorr.`` values are highlighted in yellow, this indicates that there is a significant possibility
 that the model does not properly describe the data. If these values are shown in red, it will indicate that the model does not properly describe the data. 
 
 If yellow or red goodness-of-fit quantities are obtained after an analysis, the following steps can be taken to amend that: 
@@ -274,7 +274,7 @@ If yellow or red goodness-of-fit quantities are obtained after an analysis, the 
 - Expand the model to account for them or approximate their presence. 
 - If the model cannot be expanded to account for them, make use of the ``fit`` function's ``masks`` optional argument to specify data masks so that those features are not accounted for during the analysis. 
 
-Complementary, the goodness-of-fit can be assessed visually by calling the ``plot(gof=True)`` method of the ``FitResult`` object. ::
+Complementarily, the goodness-of-fit can be assessed visually by calling the ``plot(gof=True)`` method of the ``FitResult`` object. ::
     
     # Plot the data, fit, and other goodness-of-fit tests
     result.plot(axis=x, xlabel='x', gof=True)
@@ -284,13 +284,13 @@ Complementary, the goodness-of-fit can be assessed visually by calling the ``plo
    :width: 900px
    
 
-By doing so, several plots will be added to the previous figure. The first plot shows the data and the model fit (along its 95% confidence intervals). The second panel shows the residual values of the model fit. These values should resemble white noise, i.e. have constant variance and mean zero. The mean value of the residual is shown as a solid line. The estimated noise level (standard deviation) of the residual is shown as dashed lines. The third panel shows an histogram of the residual values. The residuals should be normally distributed. To assess this, the standard normal distribution is shown as a shaded grey area. Ideally, both the histogram and shaded distributed should overlap nicely, indicating normally distributed residuals. The last panel shows an autocorrelogram of the residuals and the grey shaded area represents the confidence region that would be expected of a purely random vector. Ideally, all autocorrelations at lags larger than 1 should be withing the shaded grey area. Any autocorrelations outside the grey shaded area can be considered as a potential autocorrelation in the data.  
+By doing so, several plots will be added to the previous figure. The first plot shows the data and the model fit (along with its 95% confidence intervals). The second panel shows the residual values of the model fit. These values should resemble white noise, i.e. have constant variance and mean zero. The mean value of the residual is shown as a solid line. The estimated noise level (standard deviation) of the residual is shown as dashed lines. The third panel shows a histogram of the residual values. The residuals should be normally distributed. To assess this, the standard normal distribution is shown as a shaded grey area. Ideally, both the histogram and the shaded distribution should overlap nicely, indicating normally distributed residuals. The last panel shows an autocorrelogram of the residuals and the grey shaded area represents the confidence region that would be expected of a purely random vector. Ideally, all autocorrelations at lags larger than 1 should be within the shaded grey area. Any autocorrelations outside the grey shaded area can be considered as a potential autocorrelation in the data.  
 
 
 Evaluating and propagating from the results
 *******************************************
 
-The ``FitResult`` object provides commodity methods ``evaluate`` and ``propagate`` to quickly evaluate other models that might depend on the fitted parameters and propagate the uncertainty in the parameter estimates to those models. To evaluate a model ``modelB`` that shares parameters with ``modelA`` (which has been fitted), we can use the ``evaluate`` method :: 
+The ``FitResult`` object provides convenience methods ``evaluate`` and ``propagate`` to quickly evaluate other models that might depend on the fitted parameters and propagate the uncertainty in the parameter estimates to those models. To evaluate a model ``modelB`` that shares parameters with ``modelA`` (which has been fitted), we can use the ``evaluate`` method :: 
 
     # Fit modelA to the data
     fitresult = dl.fit(modelA,y)

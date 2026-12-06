@@ -14,9 +14,9 @@ Uncertainty distributions
     The distribution of values for a given variable that quantifies the uncertainty in said variable's estimate. It arises from the noise/errors in the datasets used to estimate that quantity. A very sharp distribution means less uncertainty in the found result, whereas a broad distribution will indicate more significant uncertainty. 
     Many statistical descriptors of the uncertainty distribution, such as the mean, standard deviation, and percentiles, can describe the uncertainty. 
 Confidence intervals
-    Confidence intervals (CI) provide a simple means to report the uncertainty by defining a range of values within which the ground truth might reside within a given probability. The 95%-confidence intervals are a golden standard for uncertainty quantification and should always be reported along with any fitted quantities.  
+    Confidence intervals (CI) provide a simple means to report the uncertainty by defining a range of values within which the ground truth might reside with a given probability. The 95%-confidence intervals are a gold standard for uncertainty quantification and should always be reported along with any fitted quantities.  
 Uncertainty propagation 
-    Refers to the analysis of the effects of quantity's uncertainty on a dependent function or quantity. It is also commonly referred to as error propagation. Allows the quantification of uncertainty in quantities that might not be directly related to the model fitted to the dataset. 
+    Refers to the analysis of the effects of a quantity's uncertainty on a dependent function or quantity. It is also commonly referred to as error propagation. Allows the quantification of uncertainty in quantities that might not be directly related to the model fitted to the dataset. 
 
 Uncertainty quantification methods 
 ----------------------------------
@@ -34,7 +34,7 @@ Moment-based or asymptotic method
 
 Moment-based uncertainty is the fastest method for uncertainty quantification available in DeerLab. Due to its readiness, the ``fit`` function in DeerLab will employ it by default unless another method is requested.
 
-This method estimates the uncertainty based on the curvature of the optimization surface. It assumes the uncertainty distributions of all parameters to be normally distributed, centered at the fitted values (i.e., the maximum-likelihood estimates), and their variance to be given by the curvature of the objective function. This curvature is determined via the Jacobian of the objective optimization function and the corresponding covariance matrix. This assumes that the function being analyzed can be well approximated as a first-order Taylor expansion. Therefore, for highly non-linear functions, this method can results in unstable estimates of the uncertainty. 
+This method estimates the uncertainty based on the curvature of the optimization surface. It assumes the uncertainty distributions of all parameters to be normally distributed, centered at the fitted values (i.e., the maximum-likelihood estimates), and their variance to be given by the curvature of the objective function. This curvature is determined via the Jacobian of the objective optimization function and the corresponding covariance matrix. This assumes that the function being analyzed can be well approximated as a first-order Taylor expansion. Therefore, for highly non-linear functions, this method can result in unstable estimates of the uncertainty. 
 
 In addition, the method does not consider the boundaries of the parameters, i.e., they are assumed to be unconstrained. However, in DeerLab, confidence intervals and uncertainty distributions are clipped at the boundaries, as is standard practice. 
 
@@ -46,11 +46,11 @@ Profile-likelihood method
 
 Likelihood-based uncertainty estimated from the profile-likelihood method represents a significant improvement in accuracy with respect to the moment-based estimates. This method is, however, limited to non-linear model parameters. 
 
-This method estimates the uncertainty based on the profile-likelihood of a non-linear model parameter. The profile of a model parameter is computed by fitting the model to the data repeatedly while keeping that parameter fixed at different values. This results in an isometric profile of the likelihood or objective function. A likelihood uncertainty distribution or confidence intervals can be derived from this profile using a statistical criterion.
+This method estimates the uncertainty based on the profile-likelihood of a non-linear model parameter. The profile of a model parameter is computed by fitting the model to the data repeatedly while keeping that parameter fixed at different values. This results in a profile of the likelihood or objective function. A likelihood uncertainty distribution or confidence intervals can be derived from this profile using a statistical criterion.
 
 The number of values at which the model is repeatedly fitted determines the accuracy of the profile estimation and, therefore, of the uncertainty estimation. For setting up scripts and quick tests, 20 repeats provide rough estimates, but at least 50 repeats are recommended for final results.   
 
-This method does take model parameter boundaries into account, and most importantly, does not assume any shape of the underlying uncertainty distribution. Therefore, it provides better estimates of the uncertainty and allows for asymmetric confidence intervals. However, the repeated optimization nature of the method results in moderately more significant computation times for the uncertainty estimation. It is the restriction to non-linear parameters that makes it also less generally applicable. 
+This method does take model parameter boundaries into account, and most importantly, does not assume any shape of the underlying uncertainty distribution. Therefore, it provides better estimates of the uncertainty and allows for asymmetric confidence intervals. However, the repeated optimization nature of the method results in moderately longer computation times for the uncertainty estimation. It is the restriction to non-linear parameters that makes it also less generally applicable. 
 
 This method is also critical for the identifiability analysis of model parameters.  
 
@@ -69,12 +69,10 @@ The choice of uncertainty quantification method can be easily controlled via opt
 
 Moment-based method
 ************************
-The moment-based method is the default method. Therefore, the ``fit`` function can be passed without any additional inputs: ::
+The moment-based method is the default method. Therefore, the ``fit`` function can be called without any additional inputs: ::
 
     # Fit the model to the data and quantify the uncertainty
     fitresult = dl.fit(model, y)
-
-When using bootstrapping, the parameter fits ``fit.<parameter>`` will not correspond to the maximum-likelihood but to the median of the bootstrapped uncertainty quantification (a better and more accurate estimate).   
 
 Bootstrap method
 *************************************
@@ -84,17 +82,27 @@ The bootstrap method can be requested upon fitting by passing the keyword argume
     # Fit the model to the data and quantify the uncertainty via bootstrapping
     fitresult = dl.fit(model, y, bootstrap=1000)
 
-When using bootstrapping, the parameter fits ``fit.<parameter>`` will not correspond to the maximum-likelihood but to the median of the bootstrapped uncertainty quantification (a better and more accurate estimate).   
+When using bootstrapping, the parameter fits ``fitresult.<parameter>`` will not correspond to the maximum-likelihood estimate but to the median of the bootstrapped uncertainty distribution (a better and more accurate estimate).
+
+Profile-likelihood method
+*************************************
+
+Profile-likelihood uncertainty is not computed by ``fit``. Instead, use the :ref:`profile_analysis` function with the model and data. It returns a dictionary of ``UQResult`` objects, one for each profiled non-linear parameter, accessed by parameter name: ::
+
+    # Profile the non-linear parameters of the model (50 values each)
+    profuq = dl.profile_analysis(model, y, samples=50)
+    # Get the profile-likelihood 95% confidence intervals of a parameter
+    ci95 = profuq['<parameter>'].ci(95)
 
 The ``UQResult`` Object
 ---------------------------
 
-The results uncertainty estimation in DeerLab is contained into :ref:`UQResult` (Uncertainty Quantification result) objects. 
+The results of uncertainty estimation in DeerLab are contained in :ref:`UQResult` (Uncertainty Quantification result) objects. 
 These objects contain all the quantities of interest related to the uncertainty of one or several quantities. 
 
 
 Confidence intervals
-    As mentioned above, confidence intervals are the most practical quantities to report the uncertainty of fit results. They can be computed for arbitrary confidence levels using the  ``ci`` method of the ``UQResult`` object. This method takes the coverage probability (or confidence level) and generates the confidence intervals. For example, to get the 95% confidence intervals of a fitted parameter ::
+    As mentioned above, confidence intervals are the most practical quantities to report the uncertainty of fit results. They can be computed for arbitrary confidence levels using the ``ci`` method of the ``UQResult`` object. This method takes the coverage probability (or confidence level) and generates the confidence intervals. For example, to get the 95% confidence intervals of a fitted parameter ::
 
         # Get the 95% confidence intervals
         ci95 = fitresult.<parameter>Uncert.ci(95)
@@ -113,12 +121,12 @@ Confidence intervals
         model_uq = fitresult.propagate(model)
         response_ci = model_uq.ci(95)
 
-        response_ci[:,0] # lower bound of the 95%-CI of the distance distribution
-        response_ci[:,1] # upper bound of the 95%-CI of the distance distribution
+        response_ci[:,0] # lower bound of the 95%-CI of the model response
+        response_ci[:,1] # upper bound of the 95%-CI of the model response
 
 
 Uncertainty distributions 
-    A complete description of the uncertainty is the uncertainty distributions for the fit parameter. These can be requested from the ``pardist`` method. Using ``pardist(n)`` will return the uncertainty probability density function and its abscissa values for the corresponding quantity's ``n``-th element. For example, ::
+    A complete description of the uncertainty is given by the uncertainty distributions of the fit parameters. These can be requested from the ``pardist`` method. Using ``pardist(n)`` will return the uncertainty probability density function and its abscissa values for the corresponding quantity's ``n``-th element. For example, ::
 
         pardist = fitresult.<parameter>Uncert.pardist(0) # Get the parameter uncertainty distribution
         modeldist5 = model_uq.pardist(4) # Get the uncertainty distribution of the model's response 5th element
