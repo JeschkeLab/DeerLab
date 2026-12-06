@@ -19,7 +19,7 @@ A graphical user interface (GUI) for processing DEER data using DeerLab is now a
 
 ## Installation
 
-DeerLab runs on Windows, macOS and Linux and requires **Python > 3.10**. We recommend installing it into a [virtual environment](https://docs.python.org/3/library/venv.html).
+DeerLab runs on Windows, macOS and Linux and requires **Python 3.10 to 3.14**. We recommend installing it into a [virtual environment](https://docs.python.org/3/library/venv.html).
 
 ### Installing DeerLab
 
