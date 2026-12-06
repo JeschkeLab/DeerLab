@@ -1,7 +1,7 @@
 Basics
 =========================================
 
-DeerLab applications to dipolar EPR spectroscopy relies on a few central quantities. They include distance distributions and model functions, background and their model functions, time-domain signals, and kernels. They are described in this section.
+DeerLab applications to dipolar EPR spectroscopy rely on a few central quantities. They include distance distributions and their model functions, backgrounds and their model functions, time-domain signals, and kernels. They are described in this section.
 
 All functions in DeerLab use the same units: all distances are in units of **nanometers**, and all times in units of **microseconds**.
 
@@ -19,17 +19,17 @@ Non-parametric distance distributions
         For example, you can generate ``P`` and ``r`` by an external program for spin label rotamer modeling or from molecular dynamics simulations. 
                 
 Parametric distance distributions
-        These have specific shapes that are determined by a few parameters. DeerLab provides many parametric distance distribution :ref:`built-in models <modelsref_dd>`. All these model's names start with the prefix ``dd_`` (``dd`` stands for "distance distribution"). They take a distance vector ``r`` and a parameter vector ``param`` as inputs and return the distance distribution as a vector ``P``. Here is an example: ::
+        These have specific shapes that are determined by a few parameters. DeerLab provides many parametric distance distribution :ref:`built-in models <modelsref_dd>`. All these models' names start with the prefix ``dd_`` (``dd`` stands for "distance distribution"). They take a distance vector ``r`` followed by the model parameters as inputs and return the distance distribution as a vector ``P``. Here is an example: ::
 
                 r = np.linspace(1.5,6,200)        # distance vector, in nm
                 rmean = 3                         # nm, mean of Gaussian
                 sigma = 0.2                       # nm, standard deviation of Gaussian
-                P = dl.dd_gauss(r, rmean, sigma) # Gaussian distribution
+                P = dl.dd_gauss(r, rmean, sigma)  # Gaussian distribution
                 plt.plot(r,P)
 
-        To programmatically get information on a particular distance distribution :ref:`model<modelsref_dd>` and its parameters, print the model, which will return information on the model itself, its call signature, and a parameter table containing all the model parameters, its boundaries, start values and other useful information ::
+        To programmatically get information on a particular distance distribution :ref:`model<modelsref_dd>` and its parameters, print the model, which will return information on the model itself, its call signature, and a parameter table containing all the model parameters, their boundaries, start values and other useful information ::
 
-                >>>print(dl.dd_gauss)
+                >>> print(dl.dd_gauss)
                 Description: Gaussian distribution model
                 Signature: (r, mean, std)
                 Constants: [r]
@@ -50,10 +50,10 @@ In least-squares fitting, non-parametric distance distributions make fewer assum
 Dipolar background
 *********************************
 
-In DeerLab, all inter-molecular contributions to the dipolar modulation (i.e. the echo modulation function due to randomly distributed spins in the sample that are not part of the spin-labeled protein or object) are referred to as the dipolar background. DeerLab has a range of parametric models for the background. All these background :ref:`model's <modelsref_bg>` names start with the prefix ``bg_``. They take the time axis vector ``t`` (in microseconds) and a parameter vector ``param`` as inputs. The output is a background vector ``B`` defined over ``t``. To get information on the model and its parameters, print the model ::
+In DeerLab, all inter-molecular contributions to the dipolar modulation (i.e. the echo modulation function due to randomly distributed spins in the sample that are not part of the spin-labeled protein or object) are referred to as the dipolar background. DeerLab has a range of parametric models for the background. All these background :ref:`models' <modelsref_bg>` names start with the prefix ``bg_``. They take the time axis vector ``t`` (in microseconds) followed by the model parameters as inputs. The output is a background vector ``B`` defined over ``t``. To get information on the model and its parameters, print the model ::
 
-        >>>print(dl.bg_hom3d)
-        Description: Background from homogeneous distribution of spins in a 3D medium
+        >>> print(dl.bg_hom3d)
+        Description: Background from a homogeneous distribution of spins in a 3D medium
         Signature: (t, conc, lam)
         Constants: [t]
         Parameter Table: 
@@ -77,7 +77,7 @@ Physical background models
                 plt.plot(t,B)
 
 Phenomenological background models
-        Represent various mathematical functions that are intended to *mimic* the background decay, without reference to a particular spatial distribution of spins. The parameters of these models do no have a direct physical meaning. Some examples include :ref:`bg_exp`, which models the background decay as a simple exponential function, or :ref:`bg_strexp` which model the background decay as a stretched exponential function. ::
+        Represent various mathematical functions that are intended to *mimic* the background decay, without reference to a particular spatial distribution of spins. The parameters of these models do not have a direct physical meaning. Some examples include :ref:`bg_exp`, which models the background decay as a simple exponential function, or :ref:`bg_strexp`, which models the background decay as a stretched exponential function. ::
 
                 t = np.linspace(-0.1,4,200)    # time, in microseconds
                 kappa = 0.35                   # decay rate, in inverse microseconds
@@ -91,7 +91,7 @@ In general, it is preferable to use physical instead of phenomenological models.
 Experiments
 *********************************
 
-DeerLab supports a wide range of dipolar EPR experiments (4-pulse DEER, 4-pulse DEER, RIDME, etc). Experiments differ in the number and nature of their modulated dipolar pathways. Each of these pathways leads to a dipolar modulation contribution to the total dipolar signal, with specific amplitude and refocusing times. The overall dipolar signal is the sum of an unmodulated contribution and a contribution from all modulated pathways, each of which with its own amplitude, refocusing time, and harmonic. For each supported experiment, there is a dedicated experiment :ref:` constructor <modelsref_ex>` starting with ``ex_``, which generate experimental information on the pathway refocusing times and amplitudes based on the type of experiment and the experimental pulse sequence delays. This information can later be used to refine and constrain the dipolar models. 
+DeerLab supports a wide range of dipolar EPR experiments (4-pulse DEER, 5-pulse DEER, RIDME, etc.). Experiments differ in the number and nature of their modulated dipolar pathways. Each of these pathways leads to a dipolar modulation contribution to the total dipolar signal, with specific amplitude and refocusing times. The overall dipolar signal is the sum of an unmodulated contribution and a contribution from all modulated pathways, each of which with its own amplitude, refocusing time, and harmonic. For each supported experiment, there is a dedicated experiment :ref:`constructor <modelsref_ex>` starting with ``ex_``, which generates experimental information on the pathway refocusing times and amplitudes based on the type of experiment and the experimental pulse sequence delays. This information can later be used to refine and constrain the dipolar models. 
 
 
 Dipolar kernels
@@ -111,7 +111,7 @@ The simplest dipolar kernel just requires the time-vector ``t`` and distance-vec
         
         V = K0@P                        # calculate signal from distribution
 
-The above ``K0`` is the most elementary kernel, giving a single dipolar evolution function centered at time zero, with modulation depth 1, and without any background decay. The kernel can also account for the background and the dipolar pathways. Then, operation  ``V=K@P`` will return the complete time-domain dipolar signal. Here is an example for a 4-pulse DEER signal ::
+The above ``K0`` is the most elementary kernel, giving a single dipolar evolution function centered at time zero, with modulation depth 1, and without any background decay. The kernel can also account for the background and the dipolar pathways. Then, the operation ``V=K@P`` will return the complete time-domain dipolar signal. Here is an example for a 4-pulse DEER signal ::
 
         lam = 0.4                               # modulation depth
         B = dl.bg_hom3d(t,200,lam)              # background (inter-molecular modulation function)
@@ -121,16 +121,16 @@ The above ``K0`` is the most elementary kernel, giving a single dipolar evolutio
 
 For experiments with more than one modulated dipolar pathway (such as 5-pulse DEER), modulation amplitudes and refocusing times for each pathway must be provided to ``dipolarkernel``. Additionally, the background must be provided as a callable function that takes only time and modulation amplitude and encapsulates all other parameters. For example, for a 5-pulse DEER signal :: 
 
-        Lam0 = 0.5      # amplitude of the unmodulated component
+        lam0 = 0.5      # amplitude of the unmodulated component
         lam1 = 0.4      # amplitude of the primary modulated pathway
         lam2 = 0.1      # amplitude of the secondary modulated pathway
         tref1 = 0.0     # refocusing time of the primary pathway, in µs
         tref2 = 3.1     # refocusing time of the secondary pathway, in µs
         
         # Dipolar pathways of the 5-pulse DEER experiment
-        pathways = [[Lam0],
-                    [lam1,tref1],
-                    [lam2,tref2]]  
+        pathways = [{'amp':lam0},
+                    {'amp':lam1, 'reftime':tref1},
+                    {'amp':lam2, 'reftime':tref2}]
         Bfcn = lambda t,lam: dl.bg_hom3d(t,200,lam)             # Function for background
         K = dl.dipolarkernel(t,r,pathways=pathways,bg=Bfcn)     # 5-pulse DEER dipolar kernel
         
@@ -140,7 +140,7 @@ The function ``dipolarkernel`` also has :ref:`options<dipolarkernel>` to set the
 Dipolar signals
 *********************************
 
-Dipolar signals are the results of the many different dipolar EPR spectroscopy experiments. They represent the data from which distance distributions can be infered.  DeerLab provides the tools for simulating dipolar signals originating from different experiments.
+Dipolar signals are the results of the many different dipolar EPR spectroscopy experiments. They represent the data from which distance distributions can be inferred. DeerLab provides the tools for simulating dipolar signals originating from different experiments.
 
 To generate complete time-domain signals from a distance distribution and a background decay, use the function ``dipolarkernel`` (described above) and apply it to the distance distribution: ::
 
@@ -158,7 +158,7 @@ With this, uncorrelated Gaussian noise with standard deviation ``sigma`` is adde
 Adding a phase rotation is also possible, yielding a complex-valued signal with non-zero imaginary component. The phase shift on the noise has to be taken into account too: ::
 
         phase = np.pi/4                      # phase shift, radians
-        V = K@P*exp(-1j*phase)               # add a phase shift
-        rnoise = dl.whitegaussnoise(t,sigma) # noise of real component noise
+        V = K@P*np.exp(-1j*phase)            # add a phase shift
+        rnoise = dl.whitegaussnoise(t,sigma) # noise of real component
         inoise = dl.whitegaussnoise(t,sigma) # noise of imaginary component
-        V = V + rnoise + inoise              # complex-valued noisy signal
+        V = V + rnoise + 1j*inoise           # complex-valued noisy signal

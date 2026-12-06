@@ -18,7 +18,7 @@ All spin labels are spin-1/2 or can be treated as such. High-spin systems are no
 
 The unpaired electron spin density on the spin labels can be treated as localized in a single point. Delocalized spin systems are not handled by DeerLab.
 
-.. rubric:: Isotropic g-values
+.. rubric:: Isotropic g values
 
 All spins have essentially isotropic g values close to 2.00232. Spins with large g shifts and anisotropic g tensors are not handled by DeerLab.
 
@@ -60,7 +60,7 @@ A dipolar signal :math:`V(t)` is calculated from a distance distribution :math:`
 
     V(t) = \int_0^\infty K(t,r)P(r)\mathrm{d}r
 
-In this equation, :math:`K(t,r)` is the experiment-specific kernel representing how the signal is obtained from the distance distribution. Dipolar EPR experiments differ in the number and type of pulses, resulting in different number of dipolar pathways with different modulation amplitudes and refocusing times. In DeerLab, the signal from a general dipolar EPR experiment is modeled by the general kernel
+In this equation, :math:`K(t,r)` is the experiment-specific kernel representing how the signal is obtained from the distance distribution. Dipolar EPR experiments differ in the number and type of pulses, resulting in different numbers of dipolar pathways with different modulation amplitudes and refocusing times. In DeerLab, the signal from a general dipolar EPR experiment is modeled by the general kernel
 
 .. math::
    K(t,r) = \left[\varLambda_0 + \sum_{p=1}^N \lambda_p K_0(n_p(t-T_p),r)\right]\cdot\prod_{p=1}^N B(n_p(t-T_p),\lambda_p)
@@ -92,7 +92,7 @@ The closed-form expression for :math:`K_0` is
 
    K_0(t,r) = \frac{C(\xi)}{\xi}\cos(\omega_\perp t) + \frac{S(\xi)}{\xi} \sin(\omega_\perp t)
 
-with :math:`\xi = \sqrt{6\omega_\perp t/\pi}` and the Fresnel cosine and sine integral functions
+with the perpendicular dipolar frequency :math:`\omega_\perp = D/r^3`, :math:`\xi = \sqrt{6\omega_\perp t/\pi}`, and the Fresnel cosine and sine integral functions
 
 .. math::
 
@@ -123,14 +123,14 @@ In DeerLab, all signals :math:`V` and distributions :math:`P` are represented as
 Distance distribution vectors must have non-negative elements and are assumed to be normalized such that
 
 .. math::
-   \sum_j P_j \Delta r  = 1 
+   \sum_j P_j \Delta r_j  = 1
 
-:math:`\Delta r` is the constant increment along the distance domain. DeerLab does not support non-linear distance vectors with non-constant increments.
+:math:`\Delta r_j` is the integration weight of the :math:`j`\ th distance point (trapezoidal rule). For a linearly increasing distance vector it equals the constant increment :math:`\Delta r`; non-linear distance vectors are also supported.
 
 All kernels :math:`K` are discretized accordingly to give kernel matrices :math:`\mx{K}` with elements
 
 .. math::
-   K_{ij} = K(t_i,r_j) \Delta r
+   K_{ij} = K(t_i,r_j) \Delta r_j
 
 
 With this, a signal is obtained from a distance distribution via
@@ -177,7 +177,7 @@ To fit a model with a non-parametric distribution and no additional fitting para
 :math:`\alpha` is the regularization parameter, and :math:`\mx{L}` is the regularization operator matrix. DeerLab implements the linear non-negative least-squares solver FNNLS, as well as a few others. The :math:`\alpha` parameter can be optimized using a range of criteria, including L-curve, Akaike information criterion (AIC), and generalized cross validation (GCV).
 
 
-To fit a  model with a non-parametric distance distribution and other parameters to an experimental signal, DeerLab solves
+To fit a model with a non-parametric distance distribution and other parameters to an experimental signal, DeerLab solves
 
 .. math::
 
@@ -191,4 +191,4 @@ To fit a  model with a non-parametric distance distribution and other parameters
     \|\mx{L}\vc{P}\|^2
     \right)
 
-This problem is solved directly, i.e. both :math:`\vc{\theta}` ad :math:`\vc{P}` are fitted simultaneously. To achieve this, DeerLab implements a nested optimization approach that includes regularization.
+This problem is solved directly, i.e. both :math:`\vc{\theta}` and :math:`\vc{P}` are fitted simultaneously. To achieve this, DeerLab implements a nested optimization approach that includes regularization.

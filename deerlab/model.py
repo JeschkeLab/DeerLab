@@ -1,7 +1,4 @@
 # model.py - DeerLab's modeling interface
-# ---------------------------------------------------------------------------
-# This file is a part of DeerLab. License is MIT (see LICENSE). 
-# Copyright(c) 2019-2023: Luis Fabregas, Stefan Stoll and other contributors.
 
 import numpy as np
 from scipy.optimize import fminbound

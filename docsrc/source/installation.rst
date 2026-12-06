@@ -12,7 +12,7 @@ a Python version compatible with DeerLab, i.e. **Python 3.10** to **3.14**.
 
 .. rubric:: Windows systems
 
-For Windows systems it is important to ensure that the **Install launcher for all users (recommended)** and  the **Add Python 3.x to PATH** checkboxes at the bottom are checked. To test if python has been successfully  installed, open a terminal window and run the command::
+For Windows systems it is important to ensure that the **Install launcher for all users (recommended)** and the **Add Python 3.x to PATH** checkboxes at the bottom are checked. To test if Python has been successfully installed, open a terminal window and run the command::
 
 	python
 
@@ -24,7 +24,7 @@ Installing DeerLab
 Installing from PyPI
 *********************
 
-A pre-built distribution can be installed using `pip <https://pip.pypa.io/en/stable/installing/>`_.
+A pre-built distribution can be installed using `pip <https://pip.pypa.io/en/stable/installation/>`_.
 
 First, it is important to ensure that ``pip`` is up-to-date. From a terminal (preferably with administrative privileges) use the following command::
 
@@ -39,13 +39,13 @@ DeerLab installs the following packages:
 * `matplotlib <https://matplotlib.org/>`_ - A comprehensive library for creating data visualizations with Python
 * `cvxopt <https://cvxopt.org/index.html>`_ - Free software package for convex optimization
 * `numpy <https://numpy.org/>`_ -   The fundamental package for scientific computing with Python 
-* `scipy <https://www.scipy.org/>`_ - Fundamental library for scientific computing
-* `joblib <https://joblib.readthedocs.io/en/latest/>`_ - Library lightweight pipelining and parallelization.
-* `tqdm <https://github.com/tqdm/tqdm>`_ - A lightweight package for smart progress meters.
-* `dill <https://github.com/uqfoundation/dill>`_ - An extension of Python's pickle module for serializing and de-serializing python objects.
+* `scipy <https://scipy.org/>`_ - Fundamental library for scientific computing
+* `joblib <https://joblib.readthedocs.io/en/latest/>`_ - Lightweight pipelining and parallelization library
+* `tqdm <https://github.com/tqdm/tqdm>`_ - A lightweight package for smart progress meters
+* `dill <https://github.com/uqfoundation/dill>`_ - An extension of Python's pickle module for serializing and de-serializing Python objects
 * `numexpr <https://github.com/pydata/numexpr>`_ - A fast numerical expression evaluator for NumPy
 * `h5py <https://www.h5py.org/>`_ - A Python interface to the HDF5 binary data format
-* `quadprog <https://pypi.org/project/quadprog/>`_ - A quadratic programming solver (Only for Python versions < 3.11)
+* `quadprog <https://pypi.org/project/quadprog/>`_ - A quadratic programming solver
 
 Importing DeerLab
 ------------------
@@ -78,12 +78,12 @@ Any DeerLab version released after v0.10.0 can be installed via ``pip`` using th
 Installing from source
 *****************************
 
-If you wish to contribute to DeerLab or like to get the latest updates as they come, install DeerLab from ``git``. If your OS has not ``git`` installed, you can download it and install it from the `official Git distribution <https://git-scm.com/>`_.
+If you wish to contribute to DeerLab or like to get the latest updates as they come, install DeerLab from ``git``. If ``git`` is not installed on your system, you can download and install it from the `official Git distribution <https://git-scm.com/>`_.
 To download (clone) the repository, execute the following from the command line::
 
 		git clone https://github.com/JeschkeLab/DeerLab.git
 		
-To update to the latest version, go the local directory where DeerLab has been downloaded and execute::
+To update to the latest version, go to the local directory where DeerLab has been downloaded and execute::
 		
 		git pull origin main 
 
@@ -109,14 +109,8 @@ Linking against BLAS libraries
 
 The installed numerical computing packages (numpy, scipy, cvxopt) are automatically linked against different BLAS libraries depending on the OS:
 
-* Linux: OpenBLAS
+* Linux and Windows: OpenBLAS
 * Mac: BLAS/LAPACK from the Accelerate framework
-
-In Windows systems, these packages can be linked against the Intel MKL libraries. To do so, DeerLab provides a script ``upgrade_mkl.py`` (located in the top-level directory of the repository) that can be used to link against the Intel MKL libraries automatically::
-
-        python upgrade_mkl.py
-
-The script will download the binaries from the Gohlke repository and override any currently installed version of the mentioned packages. 
 
 Installation failed 
 --------------------
@@ -133,36 +127,12 @@ On a **Windows** computer, if you are trying to run a DeerLab function, you migh
 
     ImportError: DLL load failed: The specified module could not be found.
 
-This issue can occur when a specific python package is not installled properly. This typicaly happens when installing the MKL linked libaries but can 
-occur when installing packages normaly from PyPI. This can happen due to firewall restrictions,
+This issue can occur when a specific Python package is not installed properly, for example due to firewall restrictions,
 user rights, or internet connection issues during the DeerLab installation.
 
-If your where installing packages from PyPI (i.e. via pip) then please uninstall the package and reinstall it.
+To fix it, uninstall the affected package and reinstall it:
 
 .. code-block:: text
 
     python -m pip uninstall <package_name>
     python -m pip install <package_name>
-
-If you were trying to install the MKL linked libraries then please follow the instructions below.
-
-1) Go to https://www.lfd.uci.edu/~gohlke/pythonlibs/#numpy
-
-2) Download the appropriate ``numpy`` wheels file according to your installed Python version and Windows system:
-
-.. code-block:: text
-
-                Python version (3.x)
-    Package name       |         Windows architecture (32-64 bit)
-    |                  |          |
-    v                  v          v
-    numpy-1.19.1+mkl-cp36-cp36m-win_amd64.whl
-
-
-3) Once downloaded, open a terminal at the location of the ``.whl`` file and run the command: ::
-
-	python -m pip install "numpy-1.19.1+mkl-cp36-cp36m-win_amd64.whl"
-
-   making sure that the name of the ``.whl`` file matches the one that you downloaded.
-
-This will install ``numpy`` and properly link all MKL DLL files. DeerLab should work now. Should the error persists, repeat this process for the ``scipy`` and ``cvxopt`` packages (in that order).

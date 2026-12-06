@@ -1,7 +1,4 @@
 # dipolarmodel.py - DeerLab's dipolar EPR model generator
-# ---------------------------------------------------------------------------
-# This file is a part of DeerLab. License is MIT (see LICENSE). 
-# Copyright(c) 2019-2022: Luis Fabregas, Stefan Stoll and other contributors.
 
 import numpy as np
 from deerlab.dipolarkernel import dipolarkernel

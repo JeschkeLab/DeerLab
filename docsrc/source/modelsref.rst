@@ -9,11 +9,6 @@ and can be manipulated and expanded as described in the :ref:`Modeling guide <mo
 
 .. currentmodule:: deerlab
 
-.. _modelsref_dd:
-
-These are models particularly oriented towards the modeling of dipolar EPR spectroscopy data. 
-
-
 .. _modelsref_ex:
 
 
@@ -36,7 +31,9 @@ to refine the dipolar signal models by introducing experimental information.
   ex_dqc
   ex_ridme
 
-Distance distribution models 
+.. _modelsref_dd:
+
+Distance distribution models
 ****************************
 
 These models provide parametrizations of the interspin distance distributions. 
@@ -145,7 +142,7 @@ Additionally, the following models describe the time-dependent phase-shifts aris
 
 .. rubric:: Phenomenological models
 
-This category comprises phenomenological models that represent various mathematical functions that are intended to mimic the background decay, without reference to a particular spatial distribution of spins. The parameters of these models do no have direct physical meaning.
+This category comprises phenomenological models that represent various mathematical functions that are intended to mimic the background decay, without reference to a particular spatial distribution of spins. The parameters of these models do not have direct physical meaning.
 
 .. autosummary:: 
   :toctree: _autosummary

@@ -13,8 +13,8 @@ DeerLab is a project that has been funded by the following sources:
          <div style="margin-right:2%; font-size:14px">
             Grant ETH-35 18-2
         </div>
-        <div style="height:70%; width=30%">
-            <img src="https://raw.githubusercontent.com/JeschkeLab/DeerLab/main/docsrc/source/images/eth_logo.png", style="margin-top:1%; margin-bottom:1%;height:96%;">
+        <div style="height:70%; width:30%">
+            <img src="https://raw.githubusercontent.com/JeschkeLab/DeerLab/main/docsrc/source/images/eth_logo.png" style="margin-top:1%; margin-bottom:1%;height:96%;">
         </div>
     </div>    
     
@@ -27,8 +27,8 @@ DeerLab is a project that has been funded by the following sources:
             Grant GM125753 <br>
             Grant GM127325
         </div>
-        <div style="height:70%; width=30%">
-            <img src="https://raw.githubusercontent.com/JeschkeLab/DeerLab/main/docsrc/source/images/nih_logo.png", style="margin-top:1%; margin-bottom:1%;height:96%;">
+        <div style="height:70%; width:30%">
+            <img src="https://raw.githubusercontent.com/JeschkeLab/DeerLab/main/docsrc/source/images/nih_logo.png" style="margin-top:1%; margin-bottom:1%;height:96%;">
         </div>
     </div>    
     
@@ -40,8 +40,8 @@ DeerLab is a project that has been funded by the following sources:
         <div style="margin-right:2%; font-size:14px">
             Grant CHE-1452967
         </div>
-        <div style="height:70%; width=30%">
-            <img src="https://raw.githubusercontent.com/JeschkeLab/DeerLab/main/docsrc/source/images/nsf_logo.png", style="margin-top:1%; margin-bottom:1%;height:96%;">
+        <div style="height:70%; width:30%">
+            <img src="https://raw.githubusercontent.com/JeschkeLab/DeerLab/main/docsrc/source/images/nsf_logo.png" style="margin-top:1%; margin-bottom:1%;height:96%;">
         </div>
     </div>    
     
@@ -54,8 +54,8 @@ DeerLab is a project that has been funded by the following sources:
         <div style="margin-right:2%; font-size:14px">
             Chemistry Travel Award 2022
         </div>
-        <div style="height:70%; width=30%">
-            <img src="https://raw.githubusercontent.com/JeschkeLab/DeerLab/main/docsrc/source/images/SCNAT_logo.png", style="margin-top:1%; margin-bottom:1%;height:96%;">
+        <div style="height:70%; width:30%">
+            <img src="https://raw.githubusercontent.com/JeschkeLab/DeerLab/main/docsrc/source/images/SCNAT_logo.png" style="margin-top:1%; margin-bottom:1%;height:96%;">
         </div>
     </div>    
     
@@ -67,7 +67,7 @@ DeerLab is a project that has been funded by the following sources:
         <div style="margin-right:2%; font-size:14px">
             Chemistry Travel Award 2022
         </div>
-        <div style="height:70%; width=30%">
-            <img src="https://raw.githubusercontent.com/JeschkeLab/DeerLab/main/docsrc/source/images/SCS_logo.png", style="margin-top:1%; margin-bottom:1%;height:96%;">
+        <div style="height:70%; width:30%">
+            <img src="https://raw.githubusercontent.com/JeschkeLab/DeerLab/main/docsrc/source/images/SCS_logo.png" style="margin-top:1%; margin-bottom:1%;height:96%;">
         </div>
     </div>    

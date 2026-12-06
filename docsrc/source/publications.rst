@@ -20,7 +20,7 @@ Publications
         DOI: 10.5194/mr-1-209-2020 
         
     .. image:: https://img.shields.io/badge/Download-blue
-        :alt: Static Badge
+        :alt: Download
         :target: https://mr.copernicus.org/articles/1/209/2020/mr-1-209-2020.pdf
 
 .. card:: Dipolar pathways in dipolar EPR spectroscopy
@@ -35,12 +35,12 @@ Publications
 
         Luis Fábregas Ibáñez, Maxx H. Tessmer, Gunnar Jeschke, and Stefan Stoll
 
-        Phys. Chem. Chem. Phys., 2022,24, 2504-2520
+        Phys. Chem. Chem. Phys., 2022, 24, 2504-2520
 
         DOI: 10.1039/D1CP03305K 
 
     .. image:: https://img.shields.io/badge/Download-blue
-        :alt: Static Badge
+        :alt: Download
         :target: https://pubs.rsc.org/en/content/articlepdf/2022/cp/d1cp03305k
 
 .. card:: Dipolar pathways in multi-spin and multi-dimensional dipolar EPR spectroscopy
@@ -53,13 +53,14 @@ Publications
 
         **Dipolar pathways in multi-spin and multi-dimensional dipolar EPR spectroscopy**
 
-        Luis Fábregas-Ibáñez, Valerie Mertens, Irina Ritsch, Tona von Hagens, Stefan Stoll, Gunnar Jeschke
-        Phys. Chem. Chem. Phys., 2022,24, 22645-22660
+        Luis Fábregas Ibáñez, Valerie Mertens, Irina Ritsch, Tona von Hagens, Stefan Stoll, and Gunnar Jeschke
+
+        Phys. Chem. Chem. Phys., 2022, 24, 22645-22660
 
         DOI: 10.1039/D2CP03048A 
     
     .. image:: https://img.shields.io/badge/Download-blue
-        :alt: Static Badge
+        :alt: Download
         :target: https://pubs.rsc.org/en/content/articlepdf/2022/cp/d2cp03048a
 
 
@@ -73,15 +74,15 @@ Publications
 
         **Compactness regularization in the analysis of dipolar EPR spectroscopy data**
 
-        Luis Fábregas-Ibáñez, Gunnar Jeschke, Stefan Stoll
+        Luis Fábregas Ibáñez, Gunnar Jeschke, and Stefan Stoll
 
-        J. Magn. Res., 2022, 339, 107218
+        J. Magn. Reson., 2022, 339, 107218
 
         DOI: 10.1016/j.jmr.2022.107218 
 
     .. image:: https://img.shields.io/badge/Download-blue
-        :alt: Static Badge
-        :target: https://www.sciencedirect.com/science/article/pii/S1090780722000763/pdfft?md5=2c5627f0aa0bbd0449811abf5ae05bed&pid=1-s2.0-S1090780722000763-main.pdf
+        :alt: Download
+        :target: https://doi.org/10.1016/j.jmr.2022.107218
         
 .. card:: Advanced Data Analysis and Modeling in Dipolar EPR Spectroscopy
     
@@ -89,7 +90,7 @@ Publications
         :width: 25%
         :align: right
 
-    Luis's Doctoral thesis, which describes the DeerLab package in detail and provides a comprehensive overview of data analysis in dipolar EPR spectroscopy and its mathematical foundation.
+    Doctoral thesis of Luis Fábregas Ibáñez, which describes the DeerLab package in detail and provides a comprehensive overview of data analysis in dipolar EPR spectroscopy and its mathematical foundation.
     
         **Advanced Data Analysis and Modeling in Dipolar EPR Spectroscopy**
 
@@ -101,5 +102,5 @@ Publications
 
 
     .. image:: https://img.shields.io/badge/Download-blue
-            :alt: Static Badge
-            :target: https://www.research-collection.ethz.ch/handle/20.500.11850/585847
+        :alt: Download
+        :target: https://www.research-collection.ethz.ch/handle/20.500.11850/585847
