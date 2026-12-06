@@ -16,7 +16,7 @@ sys.path.append(os.path.abspath('.'))
 
 # Project details
 project = 'DeerLab'
-copyright = '2019-2024, Luis Fábregas Ibáñez, Stefan Stoll, Gunnar Jeschke, Hugo Karas, and other contributors'
+copyright = '2019-2026, Luis Fábregas Ibáñez, Stefan Stoll, Gunnar Jeschke, Hugo Karas, and other contributors'
 author = 'Luis Fábregas Ibáñez, Stefan Stoll, Hugo Karas, and DeerLab contributors'
 language = 'en'
 
