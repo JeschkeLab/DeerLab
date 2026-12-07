@@ -457,23 +457,35 @@ def dipolarmodel(t, r=None, Pmodel=None, Bmodel=bg_hom3d, experiment=None, param
     # Initialize lists of indices to access subsets of nonlinear parameters 
     Psubset = np.zeros(Pmodel.Nnonlin,dtype=int)
     PathsSubset = np.zeros(PathsModel.Nnonlin,dtype=int)
-    if Bmodel is None:
-        Bsubset = []
-    else:
-        Bsubset = np.zeros(Bmodel.Nnonlin-('lam' in Bmodel._parameter_list()),dtype=int)
 
     # Determine subset indices based on main function signature
     idx = 0
-    for model,subset in zip([Pmodel,Bmodel,PathsModel],[Psubset,Bsubset,PathsSubset]): 
-        if model is not None:
-            for idx,param in enumerate(signature):
-                if param in model._parameter_list(order='vector'):
-                    subset[getattr(model,param).idx] = idx
+    for model,subset in zip([Pmodel,PathsModel],[Psubset,PathsSubset]):
+        for idx,param in enumerate(signature):
+            if param in model._parameter_list(order='vector'):
+                subset[getattr(model,param).idx] = idx
 
-    kernelmethod = 'fresnel' if orisel is None and np.isinf(excbandwidth) else 'grid' 
+    # Background parameters other than the modulation depth, in the order of the background model,
+    # and the position of the modulation depth among them (lam is given by the dipolar kernel)
+    if Bmodel is not None:
+        Bnonlin = [param for param in Bmodel._parameter_list(order='vector') if not np.any(getattr(Bmodel,param).linear)]
+        Bsubset = np.array([signature.index(param) for param in Bnonlin if param!='lam'],dtype=int)
+        Blam_idx = Bnonlin.index('lam') if 'lam' in Bnonlin else None
+
+    kernelmethod = 'fresnel' if orisel is None and np.isinf(excbandwidth) else 'grid'
 
     dt = np.mean(np.diff(t))
     tinterp = None
+
+    #------------------------------------------------------------------------
+    def _background_function(nonlin):
+        """ Basis function B(t,lam) of the intermolecular contribution """
+        if Bmodel is None:
+            return np.ones_like(t)
+        if Blam_idx is None:
+            return lambda t,_: Bmodel.nonlinmodel(t,*nonlin[Bsubset])
+        return lambda t,lam: Bmodel.nonlinmodel(t,*np.insert(nonlin[Bsubset],Blam_idx,lam))
+    #------------------------------------------------------------------------
 
     #------------------------------------------------------------------------
     def Vtwospin_nonlinear_fcn(*nonlin):
@@ -483,12 +495,7 @@ def dipolarmodel(t, r=None, Pmodel=None, Bmodel=bg_hom3d, experiment=None, param
         nonlin = np.atleast_1d(nonlin)
 
         # Construct the basis function of the intermolecular contribution
-        if Bmodel is None: 
-            Bfcn = np.ones_like(t)
-        elif hasattr(Bmodel,'lam'):
-            Bfcn = lambda t,lam: Bmodel.nonlinmodel(t,*np.concatenate([nonlin[Bsubset],[lam]]))
-        else:
-            Bfcn = lambda t,_: Bmodel.nonlinmodel(t,*nonlin[Bsubset])
+        Bfcn = _background_function(nonlin)
 
         # Construct the definition of the dipolar pathways
         pathways = PathsModel.nonlinmodel(*nonlin[PathsSubset])
@@ -516,12 +523,7 @@ def dipolarmodel(t, r=None, Pmodel=None, Bmodel=bg_hom3d, experiment=None, param
         # Make input arguments as array to access subsets easily
         nonlin = np.atleast_1d(nonlin)
         # Construct the basis function of the intermolecular contribution
-        if Bmodel is None: 
-            Bfcn = np.ones_like(t)
-        elif hasattr(Bmodel,'lam'):
-            Bfcn = lambda t,lam: Bmodel.nonlinmodel(t,*np.concatenate([nonlin[Bsubset],[lam]]))
-        else:
-            Bfcn = lambda t,_: Bmodel.nonlinmodel(t,*nonlin[Bsubset])
+        Bfcn = _background_function(nonlin)
 
         # Sample from the multi-variate distance distribution
         Nsamples = 1000000
@@ -712,7 +714,7 @@ def dipolarpenalty(Pmodel, r, type, selection=None):
             return np.sqrt(P*(r - np.trapezoid(P*r,r))**2*np.mean(np.diff(r)))
         # Add the penalty to the Pmodel
         penalty = Penalty(compactness_penalty,selection,
-                    signature = Pmodel._parameter_list(),
+                    signature = Pmodel._parameter_list(order='vector'),
                     description = 'Distance distribution compactness penalty.')
         penalty.weight.set(lb=1e-6, ub=1e1)
 
@@ -727,7 +729,7 @@ def dipolarpenalty(Pmodel, r, type, selection=None):
             return L@Pmodel(*[r]*Nconstants,*args)
         # Add the penalty to the Pmodel
         penalty = Penalty(smoothness_penalty,selection,
-                    signature = Pmodel._parameter_list(),
+                    signature = Pmodel._parameter_list(order='vector'),
                     description = 'Distance distribution smoothness penalty.')
         penalty.weight.set(lb=1e-9, ub=1e3)
 

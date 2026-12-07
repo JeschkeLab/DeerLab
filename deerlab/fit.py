@@ -390,8 +390,8 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
     required = len(model._constantsInfo)
     if len(constants)!=required: 
         raise SyntaxError(f'The input model requires {required} constant(s) to be specified. Specify them via fit(model,y,*constants).')
-    elif len(constants)>0:
-        constants = np.atleast_1d(constants)
+    # Keep the constants as separate arrays: they can have different lengths
+    constants = [np.atleast_1d(constant) for constant in constants]
 
     if model.Nlin==0:
         model.addlinear('scale',lb=-np.inf,ub=np.inf,description='Scaling factor')
@@ -456,11 +456,11 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
         for penalty in penalties:
             # Determine the indices of the subset of parameters the model depends on
             subsets = [getattr(model,modelparam[np.where(np.asarray(modelparam)==param)[0][0]]).idx for param in penalty.signature]
-            # Adapt the signature of penaltyfcn for snlls
-            penaltyfcns.append(lambda pnonlin,plin,weight: penalty.penaltyfcn(weight,*[np.concatenate([pnonlin,plin])[subset] for subset in subsets]))
+            # Adapt the signature of penaltyfcn for snlls (default arguments bind this penalty, not the last one)
+            penaltyfcns.append(lambda pnonlin,plin,weight,penalty=penalty,subsets=subsets: penalty.penaltyfcn(weight,*[np.concatenate([pnonlin,plin])[subset] for subset in subsets]))
 
         # Prepare the penalties to input to snlls
-        extrapenalties = lambda weights: [lambda nonlin,lin: penaltyfcn(nonlin,lin,weight) for penaltyfcn,weight in zip(penaltyfcns,weights)]
+        extrapenalties = lambda weights: [lambda nonlin,lin,penaltyfcn=penaltyfcn,weight=weight: penaltyfcn(nonlin,lin,weight) for penaltyfcn,weight in zip(penaltyfcns,weights)]
     else: 
         # If there are no penalties in the model
         penalties = []

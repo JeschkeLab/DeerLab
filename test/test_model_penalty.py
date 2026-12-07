@@ -104,3 +104,17 @@ def test_fit_with_multiple_penalties(penalty_fcn, model, mock_data):
     result = fit(model,mock_data,x,penalties=[penaltyobj,penaltyobj2])
     assert ovl(result.model,mock_data)>0.975
 # ======================================================================
+
+# ======================================================================
+def test_fit_with_multiple_penalties_each_applied(model, mock_data):
+    "Check that each of multiple penalties is applied, not only the last one"
+    # Strong penalty pulling the mean away from its true value of 2
+    pull = Penalty(lambda mean: 100*(mean-2.5),'icc')
+    pull.weight.freeze(1)
+    # Penalty without effect
+    noeffect = Penalty(lambda std: 0*std,'icc')
+    noeffect.weight.freeze(1)
+    for penalties in ([pull,noeffect],[noeffect,pull]):
+        result = fit(model,mock_data,x,penalties=penalties)
+        assert abs(result.mean-2.5)<0.01
+# ======================================================================

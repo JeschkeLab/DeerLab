@@ -456,3 +456,14 @@ def test_twomodels_normalization_order():
     assert hasattr(results,'b_1_scale') and hasattr(results,'b_2_scale')
     assert not hasattr(results,'a_1_scale') and not hasattr(results,'a_2_scale')
 # ======================================================================
+
+# ======================================================================
+def test_fit_constants_different_lengths():
+    "Check that a merged model can be fitted to datasets whose constants have different lengths"
+    x1 = np.linspace(0,10,80)
+    x2 = np.linspace(0,10,120)
+    y1 = dl.dd_gauss(x1,3,0.5)
+    y2 = 2*dl.dd_gauss(x2,4,0.5)
+    results = fit(merge(dl.dd_gauss,dl.dd_gauss),[y1,y2],x1,x2)
+    assert np.allclose(results.model[0],y1,atol=1e-4) and np.allclose(results.model[1],y2,atol=1e-4)
+# ======================================================================

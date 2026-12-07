@@ -1712,14 +1712,15 @@ def _combined_nonlinmodel(mode,nonlinfcns,Nlins,Nconst,arelinear,const_subsets,s
     param = inputargs[Nconst:]
 
     # Make sure that constants and parameters are arrays
+    # (the constants are kept separate: they can have different lengths)
     param = np.atleast_1d(param)
-    constants = np.atleast_2d(constants)
+    constants = [np.atleast_1d(constant) for constant in constants]
 
     # Loop over the submodels in the model
     Amatrices = []
     for n,nonlinfcn in enumerate(nonlinfcns):
         # Evaluate the submodel
-        Amatrix = np.atleast_2d(nonlinfcn(*constants[const_subsets[n],:],*param[subsets_nonlin[n]]))
+        Amatrix = np.atleast_2d(nonlinfcn(*[constants[i] for i in const_subsets[n]],*param[subsets_nonlin[n]]))
 
         # Transpose the output matrix if necessary
         if np.shape(Amatrix)[1]!=Nlins[n]:
@@ -1792,13 +1793,13 @@ def _split_output(nonlinfcns,Nlins,Nconst,const_subsets,subsets_nonlin,y,*inputa
     param = inputargs[Nconst:]
     # Ensure that variables are arrays
     param = np.atleast_1d(param)
-    constants = np.atleast_2d(constants)
-    
+    constants = [np.atleast_1d(constant) for constant in constants]
+
     # Loop over the submodels in the model
     ysizes = []
     for n,nonlinfcn in enumerate(nonlinfcns):
         # Evaluate the submodel
-        Amatrix = np.atleast_2d(nonlinfcn(*constants[const_subsets[n],:],*param[subsets_nonlin[n]]))
+        Amatrix = np.atleast_2d(nonlinfcn(*[constants[i] for i in const_subsets[n]],*param[subsets_nonlin[n]]))
         # Transpose the matrix if necessary
         if np.shape(Amatrix)[1]!=Nlins[n]: Amatrix = Amatrix.T
         # Store the size of the output from this submodel

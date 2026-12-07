@@ -799,3 +799,24 @@ def test_docstring_ex_models():
     for model in [ex_3pdeer,ex_4pdeer,ex_fwd5pdeer,ex_rev5pdeer,ex_sifter,ex_ridme,ex_dqc]:
         assert_docstring(model)
 # ======================================================================
+# ======================================================================
+def test_penalty_parametric_distribution_order():
+    "Check that a penalty passes the parameters of a parametric distribution in the right order"
+    from deerlab import regoperator
+    penalty = dipolarpenalty(dd_gauss2, r, 'smoothness')
+    values = {'mean1':3, 'std1':0.3, 'mean2':4.5, 'std2':0.4, 'amp1':0.4, 'amp2':0.6}
+    ref = regoperator(r,2)@dd_gauss2(r,*[values[name] for name in dd_gauss2._parameter_list(order='vector')])
+    assert np.allclose(penalty.penaltyfcn(1,*[values[name] for name in penalty.signature]), ref)
+# ======================================================================
+
+# ======================================================================
+def test_background_lam_not_last(V1path):
+    "Check that a background model can take the modulation depth before its other parameters"
+    Bmodel = Model(lambda t, lam, conc, k: bg_hom3d(t,conc,lam)*np.exp(-k*np.abs(t)), constants='t')
+    Vmodel = dipolarmodel(t,r,dd_gauss,Bmodel,npathways=1)
+    V = Vmodel(mean=3,std=0.2,conc=50,k=0,mod=0.3,reftime=0,scale=1e5)
+    assert np.allclose(V,V1path)
+    # The background model used for the fitted background
+    ref = dipolarmodel(t,r,dd_gauss,bg_hom3d,npathways=1).Bmodel(t,conc=50,mod=0.3,reftime=0)
+    assert np.allclose(Vmodel.Bmodel(t,conc=50,k=0,mod=0.3,reftime=0),ref)
+# ======================================================================

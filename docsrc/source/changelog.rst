@@ -43,6 +43,10 @@ Unreleased
 - |fix| : ``relate`` now removes the related parameter from the model signature, instead of the parameters its function takes. Before, the signature listed the wrong parameters, and ``merge(..., addweights=True)`` failed on related models.
 - |fix| : ``merge`` and ``lincombine`` now keep the normalization of each linear parameter. Before, it could be assigned to another linear parameter of the same model, depending on their names.
 - |fix| : ``fit`` now assigns each parameter its own bounds in the uncertainty estimates of models with normalized linear parameters. Before, fitting a model whose last linear parameter was a normalized scalar failed, and bootstrapped confidence intervals could be clipped by the bounds of another parameter. The uncertainty of a normalized parameter now uses its bounds divided by the normalization factor, so its confidence intervals are no longer clipped by the bounds of the unnormalized parameter.
+- |fix| : ``dipolarpenalty`` now passes the parameters of parametric distance distributions to the distribution model in the right order. Before, they were passed in alphabetical order.
+- |fix| : ``fit`` now applies each of several penalties. Before, all penalty terms were computed by the last penalty.
+- |fix| : ``fit`` now accepts constants of different lengths (e.g. the distance axes of a merged model with datasets of different lengths).
+- |fix| : ``dipolarmodel`` and ``dipolarbackgroundmodel`` now accept background models whose modulation depth ``lam`` is not their last parameter. Before, the background parameters were passed in the wrong order or the model failed.
 
 Release ``v1.2`` - June 2026
 ------------------------------------------
