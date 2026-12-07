@@ -28,6 +28,7 @@ Release Notes
 Unreleased
 ------------------------------------------
 - |api| : Removed Python 3.9 support. DeerLab now requires Python 3.10 to 3.14.
+- |efficiency| : ``fit``, ``snlls``, ``bootstrap_analysis`` and ``profile_analysis`` now limit the number of BLAS threads (at most 4 by default) while they run. With the OpenBLAS library that ships with the pip versions of NumPy and SciPy (e.g. on Windows), fits ran 2-3.5 times slower with OpenBLAS' default of one thread per core. Parallel bootstrap and profile workers share the cores between them. The new ``set_num_threads`` sets the limit, or disables it with ``set_num_threads(None)``. Adds ``threadpoolctl`` as a dependency.
 - |api| : Packaging moved from ``setup.py`` to ``pyproject.toml``. ``python setup.py install`` and ``python setup.py develop`` no longer work; use ``python -m pip install .`` or ``python -m pip install -e .`` instead.
 - |api| : ``pytest`` and ``setuptools`` are no longer installed as runtime dependencies. Install the test tools with ``python -m pip install -e . --group test`` and the documentation tools with ``python -m pip install -e . --group docs`` (requires pip 25.1 or newer).
 - |enhancement| : Removed the undeclared dependency on ``pyparsing`` for formatting tables.
