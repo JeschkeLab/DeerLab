@@ -1,6 +1,6 @@
 import numpy as np
 from deerlab.dd_models import dd_gauss,dd_gauss2,dd_gauss3
-from deerlab.model import Model,relate
+from deerlab.model import Model,relate,merge
 from deerlab.fit import fit
 from deerlab.utils import store_pickle, read_pickle 
 from copy import deepcopy
@@ -43,7 +43,26 @@ def test_preserve_original(gauss):
 def test_relate_signature(gauss2): 
     "Check the model signature after relate"
     newmodel = relate(gauss2,mean1= lambda mean2: mean2)
-    assert newmodel.signature==['r', 'mean1', 'std1', 'std2', 'amp1', 'amp2']
+    assert newmodel.signature==['r', 'std1', 'mean2', 'std2', 'amp1', 'amp2']
+# ======================================================================
+
+# ======================================================================
+def test_relate_signature_matches_parameters(gauss2):
+    "Check that the signature lists the parameters of the related model"
+    newmodel = relate(gauss2, mean1=lambda mean2: mean2, std1=lambda std2: std2)
+    assert newmodel.signature==['r'] + newmodel._parameter_list(order='vector')
+# ======================================================================
+
+# ======================================================================
+def test_relate_merge_addweights(gauss2):
+    "Check that a related model can be merged with weights"
+    newmodel = relate(gauss2, mean1=lambda mean2: mean2-1)
+    merged = merge(newmodel, gauss2, addweights=True)
+    ref = newmodel(r=x,std1=0.2,mean2=5,std2=0.3,amp1=1,amp2=1)
+    response = merged(r_1=x, r_2=x, std1_1=0.2, mean2_1=5, std2_1=0.3, weight_1=2,
+                      mean1_2=3, std1_2=0.2, mean2_2=5, std2_2=0.3, weight_2=1,
+                      amp1_1=1, amp2_1=1, amp1_2=1, amp2_2=1)
+    assert np.allclose(response[0],2*ref)
 # ======================================================================
 
 # ======================================================================

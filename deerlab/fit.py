@@ -384,6 +384,8 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
         raise TypeError('The input model must be a valid deerlab.Model object.')
     else:
         model = copy(model_)
+        # Parameters may be added below: don't modify the signature of the input model
+        model.signature = list(model_.signature)
 
     required = len(model._constantsInfo)
     if len(constants)!=required: 
@@ -502,8 +504,9 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
             
         param_uq = bootstrap_analysis(bootstrap_fcn,ysplit,fitresults.model,samples=bootstrap-1,noiselvl=noiselvl,cores=bootcores, verbose=bootstrap_verbose)
         # Include information on the boundaries for better uncertainty estimates
-        paramlb = model._vecsort(model._getvector('lb'))[np.concatenate(param_idx)] 
-        paramub = model._vecsort(model._getvector('ub'))[np.concatenate(param_idx)] 
+        # (the bootstrapped parameter vector has the non-linear parameters first, then the linear ones)
+        paramlb = model._getfitvector('lb')
+        paramub = model._getfitvector('ub')
         fitresults.paramUncert = UQResult('bootstrap',data=param_uq[0].samples,lb=paramlb,ub=paramub)
         fitresults.param = fitresults.paramUncert.median
 
@@ -552,7 +555,13 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
                     FitResult_param_[key] = param.normalization(FitResult_param_[key]) # Normalized value
 
                     FitResult_paramuq_[f'{key}_scaleUncert'] = FitResult_paramuq_[f'{key}Uncert'].propagate(_scale,samples=bootstrap)
-                    FitResult_paramuq_[f'{key}Uncert'] = FitResult_paramuq_[f'{key}Uncert'].propagate(lambda x: x/FitResult_param_[f'{key}_scale'], lb=param.lb, ub=param.ub,samples=bootstrap) # Normalization of the uncertainty
+                    # The normalized value is x/scale, so its bounds are the parameter bounds divided by the scale
+                    # (swapped if the scale is negative). Bounds may be given as scalars for the whole vector parameter.
+                    scale = FitResult_param_[f'{key}_scale']
+                    param_shape = np.shape(np.atleast_1d(FitResult_param_[key]))
+                    lb_scaled,ub_scaled = [np.broadcast_to(bound,param_shape)/scale for bound in (param.lb,param.ub)]
+                    param_lb,param_ub = np.minimum(lb_scaled,ub_scaled),np.maximum(lb_scaled,ub_scaled)
+                    FitResult_paramuq_[f'{key}Uncert'] = FitResult_paramuq_[f'{key}Uncert'].propagate(lambda x: x/scale, lb=param_lb, ub=param_ub,samples=bootstrap) # Normalization of the uncertainty
     if len(noiselvl)==1: 
         noiselvl = noiselvl[0]
     

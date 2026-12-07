@@ -555,11 +555,8 @@ class Model():
         # Convert `variable` to a numpy array with at least one dimension
         variable = np.atleast_1d(variable)
 
-        # Get a list of all model parameters that are linear
-        linear = np.concatenate([np.atleast_1d(getattr(self,param).linear) for param in dir(self) if isinstance(getattr(self,param),Parameter)]) 
-
-        # Sort the list of linear parameters
-        linear = self._vecsort(linear)
+        # Get a list of all model parameters that are linear, sorted in vector order
+        linear = self._vecsort(self._getvector('linear'))
 
         # Split `variable` into a non-linear subset and a linear subset
         variable_nonlin = variable[~linear]
@@ -588,10 +585,8 @@ class Model():
             Merged variable vector.
         """
         variable = np.zeros(len(variable_nonlin)+len(variable_lin))
-        # Get the list of linear parameters in the model
-        linear = np.concatenate([np.atleast_1d(getattr(self,param).linear) for param in dir(self) if isinstance(getattr(self,param),Parameter)])
-        # Sort the list of linear parameters in the model
-        linear = self._vecsort(linear)
+        # Get the list of linear parameters in the model, sorted in vector order
+        linear = self._vecsort(self._getvector('linear'))
         # Merge the non-linear and linear parts of the variable vector
         variable[~linear] = variable_nonlin
         variable[linear] = variable_lin
@@ -618,7 +613,39 @@ class Model():
             Vector of the specified attribute for all parameters in the model.
 
         """
-        return np.concatenate([np.atleast_1d(getattr(getattr(self,param),attribute)) for param in dir(self) if isinstance(getattr(self,param),Parameter)])    
+        vectors = []
+        for param in dir(self):
+            param = getattr(self,param)
+            if isinstance(param,Parameter):
+                value = np.atleast_1d(getattr(param,attribute))
+                # A scalar attribute of a vector parameter (e.g. its unit) applies to all its elements
+                size = len(np.atleast_1d(param.idx))
+                if len(value)==1 and size>1:
+                    value = np.repeat(value,size)
+                vectors.append(value)
+        return np.concatenate(vectors)
+    #---------------------------------------------------------------------------------------
+
+    #---------------------------------------------------------------------------------------
+    def _getfitvector(self, attribute):
+        """
+        (Private method)
+
+        Get a parameter attribute in the order of the fitted parameter vector, i.e.
+        the non-linear parameters followed by the linear ones (each in vector order).
+
+        Parameters
+        ----------
+        attribute : str
+            Name of the parameter attribute (e.g. ``'lb'``).
+
+        Returns
+        -------
+        vector : ndarray
+            Attribute of all parameters, in fitted parameter vector order.
+        """
+        vector_lin, vector_nonlin = self._split_linear(self._vecsort(self._getvector(attribute)))
+        return np.concatenate([vector_nonlin, vector_lin])
     #---------------------------------------------------------------------------------------
 
     #-----------------------------------------------------------------------------
@@ -630,10 +657,11 @@ class Model():
 
         Parameters
         ----------
-        paramidx : int
-            Index of the parameter to get the uncertainty quantification for.
+        paramidx : int or array_like
+            Indices of the parameter in the fitted parameter vector (non-linear
+            parameters first, then linear ones).
         uq_full : UQResult
-            Result of a full uncertainty quantification on the model.
+            Result of a full uncertainty quantification on the fitted parameter vector.
 
         Returns
         -------
@@ -643,10 +671,10 @@ class Model():
         # Create a subset model that only includes the selected parameter
         subset_model = lambda x: x[paramidx]
 
-        # Get the bounds and freezing of the selected parameter
-        param_lb =  self._vecsort(self._getvector('lb'))[paramidx]
-        param_ub =  self._vecsort(self._getvector('ub'))[paramidx]
-        frozen = self._vecsort(self._getvector('frozen'))[paramidx]
+        # Get the bounds and freezing of the selected parameter (`paramidx` indexes the fitted vector)
+        param_lb = self._getfitvector('lb')[paramidx]
+        param_ub = self._getfitvector('ub')[paramidx]
+        frozen = self._getfitvector('frozen')[paramidx]
 
         # If the parameter is frozen, return a void UQResult
         if np.all(frozen): 
@@ -707,9 +735,12 @@ class Model():
             Lower bound of the parameter. If not specified, it is set to ``-np.inf``.
 
         ub : float or array_like, optional
-            Lower bound of the parameter. If not specified, it is set to ``+np.inf``.
+            Upper bound of the parameter. If not specified, it is set to ``+np.inf``.
 
-        description : string, optional 
+        par0 : float, optional
+            Start value of the parameter in a fit.
+
+        description : string, optional
             Description of the parameter. 
 
         unit : string, optional
@@ -766,23 +797,37 @@ class Model():
         Rename a parameter in the model. 
 
         This method renames a parameter in the model. If the
-        old parameter name does not exist, a ``KeyError`` is raised.
+        old parameter name does not exist, or the new one is already
+        in use, a ``KeyError`` is raised.
 
         Parameters
         ----------
         old : string
             Old parameter name.
         new : string
-            New parameter name. 
+            New parameter name.
 
         """
         # Check if the old parameter exists in the model
-        if not hasattr(self,old):
+        if not isinstance(self.__dict__.get(old),Parameter):
             raise KeyError(f'The model does not have a "{old}" parameter.')
+        self._error_if_already_exists(new)
+        # The background model of a dipolar model must be renamed too: check it
+        # before changing anything, so the rename happens on both models or on neither
+        Bmodel = getattr(self, 'Bmodel', None)
+        rename_in_Bmodel = Bmodel is not None and isinstance(Bmodel.__dict__.get(old),Parameter)
+        if rename_in_Bmodel:
+            Bmodel._error_if_already_exists(new)
         # Rename the parameter
-        setattr(self, new, getattr(self, old))
+        param = getattr(self, old)
+        param.name = new
+        setattr(self, new, param)
         # Delete the old parameter
         delattr(self, old)
+        # Update the model signature
+        self.signature = [new if arg==old else arg for arg in self.signature]
+        if rename_in_Bmodel:
+            Bmodel.rename_parameter(old, new)
     #---------------------------------------------------------------------------------------
 
     #---------------------------------------------------------------------------------------
@@ -810,9 +855,11 @@ class Model():
             vector with ``vec`` elements. If not specified, it is set to ``-np.inf``.
 
         ub : float or array_like, optional
-            Lower bound of the parameter. For vectorized parameters, must be a
+            Upper bound of the parameter. For vectorized parameters, must be a
             vector with ``vec`` elements.  If not specified, it is set to ``+np.inf``.
 
+        par0 : float or array_like, optional
+            Start value of the parameter in a fit.
 
         description : string, optional 
             Description of the parameter. 
@@ -836,11 +883,9 @@ class Model():
             newparam = Parameter(name=name, linear=True, parent=self, idx=idx, par0=par0, lb=lb, ub=ub, unit=unit, description=description)
 
         # Check if the normalization function is valid
-        newparam.normalization = normalization 
-        if newparam.normalization is not None:
-            if not callable(normalization):
-                raise TypeError('The normalization function must be a callable function.')
-                newparam.description = str(newparam.description) + ' (normalized)' 
+        if normalization is not None and not callable(normalization):
+            raise TypeError('The normalization function must be a callable function.')
+        newparam.normalization = normalization
 
         # Add linear parameter to the model
         setattr(self,name,newparam)
@@ -891,7 +936,6 @@ class Model():
             if key not in paramlist and not key in constlist: 
                 errstr = f'The argument \"{key}\" is not part of the model signature.'
                 proposal = difflib.get_close_matches(key, paramlist)
-                print(paramlist,proposal)
                 if len(proposal)>0:
                     errstr += f' \n\t\tDid you mean: {proposal}?'
                 raise AttributeError(errstr)    
@@ -1035,8 +1079,6 @@ class Model():
         model_dict : dict
             Dictionary representation of the model, containing all the information about the model's parameters and their values.
         """
-        # Get the model's metadata in vector form
-        metadata = self.getmetadata()
         # Create a dictionary with the model's metadata
         model_dict = {
             'description': self.description,
@@ -1044,18 +1086,19 @@ class Model():
             'constants': [entry['argkey'] for entry in self._constantsInfo],
             'parameters': []
         }
-        # Add each parameter's information to the dictionary
-        for name, lb, par0, ub, linear, frozen, unit in zip(metadata['names'], metadata['lb'], metadata['par0'], metadata['ub'], metadata['linear'], metadata['frozen'], metadata['units']):
-            param_dict = {
+        # Add each parameter's information to the dictionary, one entry per parameter
+        # (vector parameters keep their attributes as arrays)
+        for name in self._parameter_list(order='vector'):
+            param = getattr(self,name)
+            model_dict['parameters'].append({
                 'name': name,
-                'lb': lb,
-                'par0': par0,
-                'ub': ub,
-                'linear': linear,
-                'frozen': frozen,
-                'unit': unit
-            }
-            model_dict['parameters'].append(param_dict)
+                'lb': param.lb,
+                'par0': param.par0,
+                'ub': param.ub,
+                'linear': param.linear,
+                'frozen': param.frozen,
+                'unit': param.unit
+            })
         return model_dict
     
     @classmethod
@@ -1319,43 +1362,6 @@ def _importparameter(parameter):
 # ---------------------------------------------------------------------
 
 # ---------------------------------------------------------------------
-def _aresame(obj1,obj2):
-    """
-    (Private function)
-
-    Compare two objects and return True if they have the same attribute values,
-    excluding the parent attribute and the index attribute.
-
-    Parameters
-    ----------
-
-    obj1 : object
-        First object to compare.
-
-    obj2 : object
-        Second object to compare.
-
-    Returns
-    -------
-
-    bool
-        True if the objects have the same attribute values, False otherwise.
-    """
-    # Get the attribute dictionaries for both objects, excluding the parent and index attributes
-    a = obj1.__dict__
-    a = {key:val for key, val in a.items() if key not in ['_parent','idx']}
-    b = obj2.__dict__
-    b = {key:val for key, val in b.items() if key not in ['_parent','idx']}
-
-    # Compare the dictionaries and return True if they are equal, False otherwise
-    try:
-        np.testing.assert_equal(a,b)
-        return True
-    except Exception:
-        return False
-# ---------------------------------------------------------------------
-
-# ---------------------------------------------------------------------
 def _linear_reduction(linear_reduce_idx,Nlin):
     """
     (Private function)
@@ -1502,8 +1508,8 @@ def link(model,**links):
         ----------
         model : object
             Model object instance.
-        parameters : list
-            List of parameters to be linked together. 
+        parameters : list of str
+            Names of the parameters to be linked together.
         newname : string
             Name of the linked parameter.
 
@@ -1512,38 +1518,17 @@ def link(model,**links):
         model : object
             Updated model object instance with the linked parameters removed.
         """
-        
+
         # Get a list of parameter names in the model
         model_parameters = model._parameter_list(order='vector')
 
-        link_parameters,link_indices,link_param_idx = [],[],[]
-        for param in parameters:
-            if not isinstance(param,Parameter) and isinstance(param,str):
-                param = getattr(model,param)
-            # Make list of parameter objects
-            link_parameters.append(param)
-            # Make list of parameter indices
-            link_indices.append(param.idx)
-
-        # Get the names of the parameters to be linked
-        link_names = []
-        for param in parameters:
-            if isinstance(param,Parameter):
-                for mparam in model_parameters:
-                    if _aresame(param,getattr(model,mparam)):
-                        link_names.append(mparam)
-                        break
-            else: 
-                link_names.append(param)
-
-        # Remove the first from the list as it will be kept
+        # The first parameter is kept and the others are removed
+        link_names = list(parameters)
         linked_name = link_names.pop(0)
-        
-        for n,name in enumerate(model_parameters):
-            if name==linked_name: link_param_idx = n
+        link_param_idx = model_parameters.index(linked_name)
 
         # Get the vector index of the parameter to be linked to
-        link_indices = np.atleast_1d(link_indices[0])
+        link_indices = np.atleast_1d(getattr(model,linked_name).idx)
 
         nnew = 0
         # Initialize the maps linked->unlinked
@@ -1605,6 +1590,7 @@ def link(model,**links):
         paramobj = getattr(model,model_parameters[link_param_idx])
         delattr(model,model_parameters[link_param_idx])
         # Create a copy of the linked parameter with the new name
+        paramobj.name = newname
         setattr(model,newname,paramobj)
 
         # Monkey-patch the evaluation function         
@@ -1623,18 +1609,31 @@ def link(model,**links):
         raise TypeError('The first argument must be a Model object.')
     newmodel = deepcopy(model)
     # Perform the linking, one by one
-    for link_newname in links: 
-        to_link = [getattr(newmodel,parname) for parname in links[link_newname]]
-        newmodel = _linkparameter(newmodel,to_link,link_newname)
-    # Update the new model signature
+    for link_newname in links:
+        for parname in links[link_newname]:
+            if not isinstance(newmodel.__dict__.get(parname),Parameter):
+                raise KeyError(f'The model does not have a "{parname}" parameter.')
+        # The new name may reuse one of the linked parameters, but no other one
+        if link_newname not in links[link_newname]:
+            newmodel._error_if_already_exists(link_newname)
+        newmodel = _linkparameter(newmodel,links[link_newname],link_newname)
+    # Update the new model signature: the first linked parameter takes the new name, the others are removed
     for key in links.keys():
-        newmodel.signature = [key if arg==links[key][0] else arg for arg in newmodel.signature]
-        for arg in links[key]:
-            if arg in newmodel.signature: 
-                newmodel.signature.remove(arg)
+        newmodel.signature = [key if arg==links[key][0] else arg for arg in newmodel.signature if arg not in links[key][1:]]
 
+    # Link the background model of a dipolar model with the background parameters among the linked ones,
+    # so that its parameter names stay those of the dipolar model
     if hasattr(model,'Bmodel') and model.Bmodel is not None:
-        newmodel.Bmodel = link(model.Bmodel,**links)
+        Bparameters = model.Bmodel._parameter_list()
+        Blinks = {}
+        for key in links.keys():
+            Bnames = [name for name in links[key] if name in Bparameters]
+            if len(Bnames)>0:
+                Blinks[key] = Bnames
+                # Later links may refer to the new name
+                Bparameters = [name for name in Bparameters if name not in Bnames] + [key]
+        if len(Blinks)>0:
+            newmodel.Bmodel = link(model.Bmodel,**Blinks)
     return newmodel
 #==============================================================================================
 
@@ -1900,7 +1899,8 @@ def _combinemodels(mode,*inputmodels,addweights=False):
 
         # Determine which parameters are linear
         arelinear = np.concatenate([arelinear,model._vecsort(model._getvector('linear'))])
-        lin_normalizations += [getattr(model,param).normalization for param in model._parameter_list() if hasattr(getattr(model,param),'normalization') ]
+        # One normalization per linear parameter, in vector order (the order of the linear parameters below)
+        lin_normalizations += [getattr(getattr(model,param),'normalization',None) for param in model._parameter_list(order='vector') if np.all(getattr(model,param).linear)]
 
         newarguments = model._parameter_list(order='vector') 
         # If there is more than one model, append a string to identify the origin
@@ -2187,10 +2187,8 @@ def relate(model,**functions):
     dependents = [dependent for dependent in functions]
     arguments = [inspect.getfullargspec(functions[dependent]).args for dependent in dependents]
 
-    # Update the new model signature
-    for arg in [item for sublist in arguments for item in sublist]:
-        if arg in newmodel.signature: 
-            newmodel.signature.remove(arg)
+    # Remove the related parameters from the new model signature: their values are now computed
+    newmodel.signature = [arg for arg in newmodel.signature if arg not in dependents]
 
     # Check and correct the order to of functionalization
     maxtrials = 2*len(dependents)

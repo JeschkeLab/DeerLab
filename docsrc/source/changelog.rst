@@ -32,6 +32,17 @@ Unreleased
 - |api| : ``pytest`` and ``setuptools`` are no longer installed as runtime dependencies. Install the test tools with ``python -m pip install -e . --group test`` and the documentation tools with ``python -m pip install -e . --group docs`` (requires pip 25.1 or newer).
 - |enhancement| : Removed the undeclared dependency on ``pyparsing`` for formatting tables.
 - |api| : Removed the ``upgrade_mkl.py`` script for installing MKL-linked NumPy, SciPy and CVXOPT on Windows. It relied on the Gohlke repository of Windows binaries, which is no longer maintained.
+- |fix| : ``fit`` no longer appends parameters (e.g. ``scale``) to the signature of the input model on every call.
+- |fix| : Setting a scalar attribute on a vector parameter (e.g. ``model.P.set(lb=0)``) no longer makes ``fit`` fail, and ``getmetadata`` no longer fails on models with vector parameters such as non-parametric dipolar models.
+- |fix| : ``link`` no longer links the wrong parameter when two parameters have identical attributes.
+- |fix| : ``Model.rename_parameter`` now updates the parameter's ``name``, the model signature and the background model of a dipolar model, and raises an error instead of overwriting an existing parameter in either model.
+- |fix| : ``link`` now raises an error instead of overwriting an existing parameter with the new name, and raises a ``KeyError`` (instead of an ``AttributeError``) for a parameter the model does not have.
+- |fix| : ``link`` no longer drops the linked parameter from the model signature when its new name is one of the linked parameters (e.g. ``link(model, a=['a','b'])``).
+- |fix| : ``link`` now works on dipolar models for parameters that are not part of the background model (e.g. linking the widths of a two-Gaussian distance distribution). Linked background parameters are linked in the background model too.
+- |fix| : Removed a debug printout when calling a model with an unknown keyword argument.
+- |fix| : ``relate`` now removes the related parameter from the model signature, instead of the parameters its function takes. Before, the signature listed the wrong parameters, and ``merge(..., addweights=True)`` failed on related models.
+- |fix| : ``merge`` and ``lincombine`` now keep the normalization of each linear parameter. Before, it could be assigned to another linear parameter of the same model, depending on their names.
+- |fix| : ``fit`` now assigns each parameter its own bounds in the uncertainty estimates of models with normalized linear parameters. Before, fitting a model whose last linear parameter was a normalized scalar failed, and bootstrapped confidence intervals could be clipped by the bounds of another parameter. The uncertainty of a normalized parameter now uses its bounds divided by the normalization factor, so its confidence intervals are no longer clipped by the bounds of the unnormalized parameter.
 
 Release ``v1.2`` - June 2026
 ------------------------------------------
