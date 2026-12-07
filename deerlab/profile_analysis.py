@@ -77,7 +77,7 @@ def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, n
     threshold_inputs = {'Npoints': len(fitresult.residuals), 'cost': fitresult.cost}
 
     if parameters=='all':
-        parameters = model._parameter_list()
+        parameters = sorted(model._params)
     elif not isinstance(parameters,list):
         parameters = [parameters]
 
@@ -85,9 +85,9 @@ def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, n
     # parameters, which takes fewer iterations. The original start values are restored at the end.
     par0_original = {}
     if 'par0' not in kargs:
-        for name in model._parameter_list():
-            param = getattr(model,name)
-            if not np.any(param.linear) and not np.all(param.frozen):
+        for name in model._order():
+            param = model._params[name]
+            if not param.linear and not np.all(param.frozen):
                 par0_original[name] = param.par0
                 param.par0 = getattr(fitresult,name)
     try:

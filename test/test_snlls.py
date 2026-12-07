@@ -261,7 +261,7 @@ def test_SNLLS_fit_with_frozen_parameters():
     "Check that linear and nonlinear parameters can be frozen during the optimization"
     def Amodel(p):
         mean1,mean2,std1,std2 = p
-        return np.atleast_2d([dd_gauss.nonlinmodel(r,mean1,std1), dd_gauss.nonlinmodel(r,mean2,std2)]).T
+        return np.atleast_2d([dd_gauss(r,mean1,std1), dd_gauss(r,mean2,std2)]).T
     x = np.array([0.5,0.6])
     y = Amodel([3,5,0.2,0.3])@x
     nonlin_frozen = [None,5,None,None]
@@ -278,7 +278,7 @@ def test_SNLLS_with_frozen_parameters_Nparam():
     r = np.linspace(0,6,90)
     def Amodel(p):
         mean1,mean2,std1,std2 = p
-        return np.atleast_2d([dd_gauss.nonlinmodel(r,mean1,std1), dd_gauss.nonlinmodel(r,mean2,std2)]).T
+        return np.atleast_2d([dd_gauss(r,mean1,std1), dd_gauss(r,mean2,std2)]).T
     x = np.array([0.5,0.6])
     y = Amodel([3,5,0.2,0.3])@x
     nonlin_frozen = [None,5,None,None]

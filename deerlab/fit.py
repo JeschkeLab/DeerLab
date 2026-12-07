@@ -185,8 +185,8 @@ def _print_fitresults(fitresult,model):
     table = []
     table.append([f'Parameter','Value','95%-Confidence interval','Unit','Description']) # Header
     alignment = ['<','<','<','^','<'] # Alignment
-    for param in model._parameter_list('vector'):
-        if len(np.atleast_1d(getattr(model,param).idx))==1:
+    for param in model._order():
+        if model._params[param].size==1:
             if np.any(getattr(model,param).frozen): 
                 # If parameter is frozen, print just the value
                 value = getattr(model,param).value
@@ -383,11 +383,10 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
     if not isinstance(model_,Model):
         raise TypeError('The input model must be a valid deerlab.Model object.')
     else:
+        # Copy with its own parameters: parameters may be added below without changing the input model
         model = copy(model_)
-        # Parameters may be added below: don't modify the signature of the input model
-        model.signature = list(model_.signature)
 
-    required = len(model._constantsInfo)
+    required = len(model._constants)
     if len(constants)!=required: 
         raise SyntaxError(f'The input model requires {required} constant(s) to be specified. Specify them via fit(model,y,*constants).')
     # Keep the constants as separate arrays: they can have different lengths
@@ -398,8 +397,8 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
 
     normalization = False
     normfactor_keys = []
-    for key in model._parameter_list():
-        param = getattr(model,key)
+    for key in model._order():
+        param = model._params[key]
         if np.all(param.linear):
             if param.normalization is not None:
                 normfactor_key = f'{key}_scale'
@@ -409,14 +408,18 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
                 normalization = True
 
     # Get boundaries and conditions for the linear and nonlinear parameters
-    ubl,ub = model._split_linear(model._vecsort(model._getvector('ub')))
-    lbl,lb = model._split_linear(model._vecsort(model._getvector('lb')))
-    frozenl,frozen = model._split_linear(model._vecsort(model._getvector('frozen')))
-    valuesl,values = model._split_linear(model._vecsort(model._getvector('value')))
+    # (the non-linear parameters come first in the parameter vector)
+    def _split_linear(attribute):
+        vector = model._vector(attribute)
+        return vector[model.Nnonlin:], vector[:model.Nnonlin]
+    ubl,ub = _split_linear('ub')
+    lbl,lb = _split_linear('lb')
+    frozenl,frozen = _split_linear('frozen')
+    valuesl,values = _split_linear('value')
 
     # Check the initial conditions and whether they are defined
     if par0 is None:
-        _,par0 = model._split_linear(model._vecsort(model._getvector('par0')))
+        _,par0 = _split_linear('par0')
     if np.any(par0==None):
         raise RuntimeError(f"It appears some start values (par0) have not been specified. Either specify them in the model definition or using the keyword.")
 
@@ -436,26 +439,18 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
     if model.Nlin==0 and model.Nnonlin==0:
         raise AssertionError(f'The model has no parameters to fit.')    
 
-    # Get parameter indices in the order spitted out by the solver
-    param_idx = [[] for _ in model._parameter_list('vector')]
-    idxprev = 0
-    for islinear in [False,True]:
-        for n,param in enumerate(model._parameter_list('vector')):
-            if np.all(getattr(model,param).linear == islinear):
-                N = len(np.atleast_1d(getattr(model,param).idx))
-                param_idx[n] = np.arange(idxprev,idxprev + N)
-                idxprev += N  
+    # Indices of each parameter in the fitted parameter vector
+    layout = model._layout()
+    param_idx = [np.arange(position.start,position.stop) for position in layout.values()]  
 
     # If there are penalties in the model
     if penalties is not None:
         if not hasattr(penalties, '__iter__'): 
             penalties = [penalties]
-        # Get the parameter names of the model
-        modelparam = model._parameter_list('vector')
         penaltyfcns = []
         for penalty in penalties:
-            # Determine the indices of the subset of parameters the model depends on
-            subsets = [getattr(model,modelparam[np.where(np.asarray(modelparam)==param)[0][0]]).idx for param in penalty.signature]
+            # Determine the indices of the subset of parameters the model depends on (scalar index for scalar parameters)
+            subsets = [layout[param] if model._params[param].size>1 else layout[param].start for param in penalty.signature]
             # Adapt the signature of penaltyfcn for snlls (default arguments bind this penalty, not the last one)
             penaltyfcns.append(lambda pnonlin,plin,weight,penalty=penalty,subsets=subsets: penalty.penaltyfcn(weight,*[np.concatenate([pnonlin,plin])[subset] for subset in subsets]))
 
@@ -467,7 +462,7 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
         extrapenalties = lambda *_: None
 
     # Prepare the separable non-linear least-squares solver
-    Amodel_fcn = lambda param: model.nonlinmodel(*constants,*param)
+    Amodel_fcn = lambda param: model._fcn(constants,param)
     # Start values of the non-linear parameters (replaced by the fitted values for the bootstrap samples)
     par0_fit = par0
     def fitfcn(y,penweights):
@@ -504,9 +499,8 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
             
         param_uq = bootstrap_analysis(bootstrap_fcn,ysplit,fitresults.model,samples=bootstrap-1,noiselvl=noiselvl,cores=bootcores, verbose=bootstrap_verbose)
         # Include information on the boundaries for better uncertainty estimates
-        # (the bootstrapped parameter vector has the non-linear parameters first, then the linear ones)
-        paramlb = model._getfitvector('lb')
-        paramub = model._getfitvector('ub')
+        paramlb = model._vector('lb')
+        paramub = model._vector('ub')
         fitresults.paramUncert = UQResult('bootstrap',data=param_uq[0].samples,lb=paramlb,ub=paramub)
         fitresults.param = fitresults.paramUncert.median
 
@@ -520,7 +514,7 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
             fitresults.model = fitresults.model[0]
             fitresults.modelUncert = fitresults.modelUncert[0]
     # Get some basic information on the parameter vector
-    keys = model._parameter_list(order='vector')
+    keys = model._order()
 
     # Dictionary of parameter names and fitted values
     FitResult_param = {key : fitvalue if len(fitvalue)>1 else fitvalue[0] for key,fitvalue in zip(keys,[fitresults.param[idx] for idx in param_idx])}
@@ -528,25 +522,16 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
     FitResult_paramuq = {f'{key}Uncert': model._getparamuq(fitresults.paramUncert,idx) for key,idx in zip(keys,param_idx)}
     # Dictionary of other fit quantities of interest
     FitResult_dict = {key: getattr(fitresults,key) for key in ['y','mask','param','paramUncert','model','modelUncert','cost','plot','residuals','stats','regparam','regparam_stats','__plot_inputs']}
-    _paramlist = model._parameter_list('vector')
-
-    param_idx = [[] for _ in _paramlist]
-    idxprev = 0
-    for islinear in [False,True]:
-        for n,param in enumerate(_paramlist):
-            if np.all(getattr(model,param).linear == islinear):
-                N = len(np.atleast_1d(getattr(model,param).idx))
-                param_idx[n] = np.arange(idxprev,idxprev + N)
-                idxprev += N  
+    _paramlist = keys
 
     # Enforce normalization of the linear parameters (if needed) for the final output
     FitResult_param_,FitResult_paramuq_ = FitResult_param.copy(),FitResult_paramuq.copy()
     if normalization:
         for key in keys:
-            param = getattr(model,key)
+            param = model._params[key]
             if key in normfactor_keys:
-                param.unfreeze() 
-            if np.all(param.linear):
+                param.unfreeze()
+            if param.linear:
                 if param.normalization is not None:
                     def _scale(x):
                         x = x + np.finfo(float).eps

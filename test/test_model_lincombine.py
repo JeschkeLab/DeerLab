@@ -47,7 +47,7 @@ def test_type(modelA,modelB):
 def test_preserve_original(modelA): 
     "Check that the original models are not changed by the function"
     _ = lincombine(modelA,modelA)
-    assert modelA._parameter_list() == ['mean','std'] and modelA._parameter_list() == ['mean','std']
+    assert sorted(modelA._params) == ['mean','std'] and sorted(modelA._params) == ['mean','std']
 # ======================================================================
 
 # ======================================================================
@@ -75,14 +75,14 @@ def test_twomodels_Nparam(modelB,modelC):
 def test_twomodels_Nparam_list(modelB,modelC): 
     "Check that the combined model has the right number of parameters"
     model = lincombine(modelB,modelC)
-    assert model.Nparam == len(model._parameter_list())
+    assert model.Nparam == len(sorted(model._params))
 # ======================================================================
 
 # ======================================================================
 def test_twomodels_param_names(modelA): 
     "Check that the combined model has the adjusted parameter names"
     model = lincombine(modelA,modelA)
-    assert all([ str in model._parameter_list() for str in ['mean_1','mean_2','std_1','std_2'] ])
+    assert all([ str in sorted(model._params) for str in ['mean_1','mean_2','std_1','std_2'] ])
 # ======================================================================
 
 # ======================================================================
@@ -90,7 +90,7 @@ def test_twomodels_default_linear(modelA):
     """Check that the default linear scaling parameter is added if there 
     are no linear parameters on one of the models"""
     model = lincombine(modelA,modelA)
-    assert 'scale_2' in model._parameter_list()
+    assert 'scale_2' in sorted(model._params)
 # ======================================================================
 
 # ======================================================================
@@ -162,7 +162,7 @@ def test_threemodels_Nparam(modelB,modelC):
 def test_threemodels_Nparam_list(modelB,modelC): 
     "Check that the combined model has the right number of parameters"
     model = lincombine(modelB,modelB,modelC)
-    assert model.Nparam == len(model._parameter_list())
+    assert model.Nparam == len(sorted(model._params))
 # ======================================================================
 
 # ======================================================================
@@ -173,7 +173,7 @@ def test_threemodels_param_names():
     modelC = dl.dd_gauss
     model = lincombine(modelA,modelB,modelC)
 
-    assert all([ str in model._parameter_list() for str in ['mean_1','mean_2','mean_3','std_1','std_2','std_3'] ])
+    assert all([ str in sorted(model._params) for str in ['mean_1','mean_2','mean_3','std_1','std_2','std_3'] ])
 # ======================================================================
 
 # ======================================================================
@@ -181,7 +181,7 @@ def test_threemodels_default_linear(modelA,modelB,modelC):
     """Check that the default linear scaling parameter is added if there 
     are no linear parameters on one of the models"""
     model = lincombine(modelA,modelB,modelC)
-    assert [scale_par in model._parameter_list() for scale_par in ['scale_1','scale_2','scale_3']]
+    assert [scale_par in sorted(model._params) for scale_par in ['scale_1','scale_2','scale_3']]
 # ======================================================================
 
 # ======================================================================
@@ -287,7 +287,7 @@ def test_vec_Nparam(modelB,model_vec):
 def test_vec_param_names(modelA,model_vec): 
     "Check that the combined model has the adjusted parameter names"
     model = lincombine(modelA,model_vec)
-    assert all([ str in model._parameter_list() for str in ['mean_1','std_1','Pvec_2'] ])
+    assert all([ str in sorted(model._params) for str in ['mean_1','std_1','Pvec_2'] ])
 # ======================================================================
 
 # ======================================================================
@@ -371,6 +371,11 @@ def test_twomodels_normalization_order():
         model.addlinear('a',lb=0,par0=1)
         return model
     model = lincombine(model_normalized_first(),model_normalized_first())
+    assert model.b_1.normalization is not None and model.b_2.normalization is not None
+    assert model.a_1.normalization is None and model.a_2.normalization is None
+
+    # Also when weights are added
+    model = lincombine(model_normalized_first(),model_normalized_first(),addweights=True)
     assert model.b_1.normalization is not None and model.b_2.normalization is not None
     assert model.a_1.normalization is None and model.a_2.normalization is None
 # ======================================================================

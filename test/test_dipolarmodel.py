@@ -250,15 +250,15 @@ def test_rename_parameter_background_conflict():
     "Check that a rename that fails on the background model leaves both models unchanged"
 
     Vmodel = dipolarmodel(t,r,dd_gauss,bg_hom3d,npathways=1)
-    # After relate, conc is no longer a parameter of Vmodel but still one of its background model
-    Vmodel = relate(Vmodel,conc=lambda mod: 100*mod)
+    # A parameter of the background model that is not one of Vmodel
+    Vmodel.Bmodel.addnonlinear('extra')
     signature = list(Vmodel.signature)
 
     with raises(KeyError):
-        Vmodel.rename_parameter('reftime','conc')
+        Vmodel.rename_parameter('reftime','extra')
 
     assert hasattr(Vmodel,'reftime') and hasattr(Vmodel.Bmodel,'reftime')
-    assert not hasattr(Vmodel,'conc')
+    assert not hasattr(Vmodel,'extra')
     assert Vmodel.signature == signature
 # ======================================================================
 
@@ -275,7 +275,7 @@ def test_fit_linked_distribution_parameters(Bfcn):
     Vmodel.std.par0 = 0.3
     Vmodel.mod.par0 = 0.3
 
-    assert Vmodel.Bmodel._parameter_list() == ['conc','mod','reftime']
+    assert sorted(Vmodel.Bmodel._params) == ['conc','mod','reftime']
     result = fit(Vmodel,V,ftol=1e-4)
 
     assert np.allclose(result.model,V)
@@ -289,8 +289,8 @@ def test_link_background_parameters():
     Vmodel = dipolarmodel(t,r,dd_gauss,bg_hom3d,npathways=2)
     Vmodel = link(Vmodel,c=['conc'],t0=['reftime1','reftime2'],lam=['lam2','mean'])
 
-    assert Vmodel.Bmodel._parameter_list() == ['c','lam','lam1','t0']
-    assert set(Vmodel.Bmodel._parameter_list()) <= set(Vmodel._parameter_list())
+    assert sorted(Vmodel.Bmodel._params) == ['c','lam','lam1','t0']
+    assert set(sorted(Vmodel.Bmodel._params)) <= set(sorted(Vmodel._params))
 # ======================================================================
 
 # ======================================================================
@@ -805,7 +805,7 @@ def test_penalty_parametric_distribution_order():
     from deerlab import regoperator
     penalty = dipolarpenalty(dd_gauss2, r, 'smoothness')
     values = {'mean1':3, 'std1':0.3, 'mean2':4.5, 'std2':0.4, 'amp1':0.4, 'amp2':0.6}
-    ref = regoperator(r,2)@dd_gauss2(r,*[values[name] for name in dd_gauss2._parameter_list(order='vector')])
+    ref = regoperator(r,2)@dd_gauss2(r,*[values[name] for name in dd_gauss2._order()])
     assert np.allclose(penalty.penaltyfcn(1,*[values[name] for name in penalty.signature]), ref)
 # ======================================================================
 
@@ -819,4 +819,72 @@ def test_background_lam_not_last(V1path):
     # The background model used for the fitted background
     ref = dipolarmodel(t,r,dd_gauss,bg_hom3d,npathways=1).Bmodel(t,conc=50,mod=0.3,reftime=0)
     assert np.allclose(Vmodel.Bmodel(t,conc=50,k=0,mod=0.3,reftime=0),ref)
+# ======================================================================
+
+# ======================================================================
+def test_relate_background_parameters(V4pdeer,Pr):
+    "Check that relating background parameters also relates them in the background model"
+    experiment = ex_4pdeer(tau1,tau2, pathways=[1,2])
+    Vmodel = relate(dipolarmodel(tdeer,r,Bmodel=bg_hom3d,experiment=experiment), lam2=lambda lam1: lam1/3)
+    assert set(Vmodel.Bmodel._params) <= set(Vmodel._params)
+    result = fit(Vmodel,V4pdeer,ftol=1e-4)
+    assert np.allclose(V4pdeer,result.model,rtol=1e-3) and ovl(result.P/1e5,Pr)>0.975
+    assert np.allclose(result.bg,result.evaluate(Vmodel.Bmodel,tdeer))
+
+    # A background parameter related to a parameter of the distance distribution
+    Vmodel = relate(dipolarmodel(tdeer,r,dd_gauss,bg_hom3d,experiment=experiment), conc=lambda mean: 50*mean/3)
+    assert set(Vmodel.Bmodel._params) <= set(Vmodel._params)
+    Bvalues = dict(lam1=0.3,lam2=0.1,reftime1=tau1,reftime2=tau1+tau2)
+    ref = dipolarmodel(tdeer,r,dd_gauss,bg_hom3d,experiment=experiment).Bmodel(tdeer,conc=50,**Bvalues)
+    assert np.allclose(Vmodel.Bmodel(tdeer,mean=3,**Bvalues),ref)
+# ======================================================================
+
+# ======================================================================
+def test_copy_has_own_background_model():
+    "Check that renaming a parameter in a copy of a dipolar model leaves the original's background model unchanged"
+    from copy import copy
+    Vmodel = dipolarmodel(t,r,dd_gauss,bg_hom3d,npathways=1)
+    newmodel = copy(Vmodel)
+    newmodel.rename_parameter('reftime','tref')
+    assert 'reftime' in Vmodel.Bmodel._params and 'tref' not in Vmodel.Bmodel._params
+    assert 'tref' in newmodel.Bmodel._params
+# ======================================================================
+
+# ======================================================================
+def test_assign_background_model():
+    "Check that an assigned background model follows later renames and links of the dipolar model"
+    Vmodel = dipolarmodel(t,r,dd_gauss,bg_hom3d,npathways=1)
+    replacement = Vmodel.Bmodel.copy()
+    Vmodel.Bmodel = replacement
+    assert Vmodel.Bmodel is replacement
+
+    Vmodel.rename_parameter('reftime','tref')
+    assert 'tref' in Vmodel.Bmodel._params and 'reftime' not in Vmodel.Bmodel._params
+    Vlinked = link(Vmodel, c=['conc'])
+    assert 'c' in Vlinked.Bmodel._params and 'conc' not in Vlinked.Bmodel._params
+
+    # The renamed background model evaluates under the new names
+    ref = dipolarmodel(t,r,dd_gauss,bg_hom3d,npathways=1).Bmodel(t,mod=0.3,reftime=0.5,conc=50)
+    assert np.allclose(Vlinked.Bmodel(t,mod=0.3,tref=0.5,c=50),ref)
+# ======================================================================
+
+# ======================================================================
+def test_assign_background_model_none():
+    "Check that assigning None removes the background model, and that other values are rejected"
+    Vmodel = dipolarmodel(t,r,dd_gauss,bg_hom3d,npathways=1)
+    with raises(TypeError):
+        Vmodel.Bmodel = 3
+    assert isinstance(Vmodel.Bmodel,Model)
+    Vmodel.Bmodel = None
+    assert not hasattr(Vmodel,'Bmodel')
+    Vmodel.rename_parameter('reftime','tref')
+# ======================================================================
+
+# ======================================================================
+def test_link_records_linked_names_dipolar():
+    "Check that linking parameters of a dipolar model records the linked names, also in the background model"
+    experiment = ex_4pdeer(tau1,tau2, pathways=[1,2])
+    Vmodel = link(dipolarmodel(tdeer,r,dd_gauss,bg_hom3d,experiment=experiment), lam=['lam1','lam2'])
+    assert Vmodel.lam.linked == ('lam1','lam2')
+    assert Vmodel.Bmodel.lam.linked == ('lam1','lam2')
 # ======================================================================
