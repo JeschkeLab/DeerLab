@@ -8,7 +8,9 @@ from deerlab.utils import _ProgressParallel
 import warnings 
 from tqdm import tqdm
 from joblib import delayed
+from deerlab.blasthreads import limit_blas_threads, parallel_worker
 
+@limit_blas_threads
 def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, noiselvl=None, verbose=False, cores=1, **kargs):
     r""" 
     Profile likelihood analysis for uncertainty quantification
@@ -142,7 +144,7 @@ def _profile_parameters(model, y, args, kargs, parameters, fitresult, threshold_
             getattr(model, parameter).unfreeze()
             return cost
         
-        profile = _ProgressParallel(n_jobs=cores,total=len(grid),use_tqdm=verbose)(delayed(profile_sample)(value) for value in grid)
+        profile = _ProgressParallel(n_jobs=cores,total=len(grid),use_tqdm=verbose)(delayed(parallel_worker(profile_sample,cores))(value) for value in grid)
 
         profile = {'x':np.squeeze(grid),'y':profile}
         uqresults[parameter] = UQResult('profile', data=getattr(fitresult,parameter), profiles=profile, threshold_inputs=threshold_inputs, noiselvl=noiselvl)
