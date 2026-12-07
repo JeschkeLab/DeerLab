@@ -360,3 +360,17 @@ def test_pickle_lincombined_model(modelA):
         os.remove("pickled_model.pkl") 
         raise exception
 # ======================================================================
+
+# ======================================================================
+def test_twomodels_normalization_order(): 
+    "Check that each linear parameter keeps its own normalization"
+    def model_normalized_first():
+        # The normalized linear parameter comes first in the vector but last alphabetically
+        model = Model(lambda: np.stack([dl.dd_gauss(x,3,0.2),dl.dd_gauss(x,5,0.3)],axis=1))
+        model.addlinear('b',lb=0,par0=1,normalization=lambda b: b/np.sum(b))
+        model.addlinear('a',lb=0,par0=1)
+        return model
+    model = lincombine(model_normalized_first(),model_normalized_first())
+    assert model.b_1.normalization is not None and model.b_2.normalization is not None
+    assert model.a_1.normalization is None and model.a_2.normalization is None
+# ======================================================================

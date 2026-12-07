@@ -40,7 +40,34 @@ def test_link_name(gauss2):
 # ======================================================================
 
 # ======================================================================
-def test_link_Nparam(gauss2): 
+def test_link_identical_parameters():
+    "Check that the requested parameters are linked when another parameter has identical attributes"
+    model = Model(lambda a, b: np.array([a, b]))
+    model.rename_parameter('a','x')
+    model.addnonlinear('a')
+    linkedmodel = link(model,y=['a','b'])
+    assert linkedmodel._parameter_list(order='vector') == ['x','y']
+    assert linkedmodel.y.name == 'y'
+# ======================================================================
+
+# ======================================================================
+def test_link_existing_name():
+    "Check that parameters cannot be linked to the name of another parameter"
+    model = Model(lambda a, b, c: np.array([a, b, c]))
+    with pytest.raises(KeyError):
+        link(model,c=['a','b'])
+# ======================================================================
+
+# ======================================================================
+def test_link_missing_parameter():
+    "Check that linking a parameter the model does not have raises a KeyError"
+    model = Model(lambda a, b: np.array([a, b]))
+    with pytest.raises(KeyError):
+        link(model,x=['a','typo'])
+# ======================================================================
+
+# ======================================================================
+def test_link_Nparam(gauss2):
     "Check that the parameters are linked resulting in proper number of parameters"
     linkedmodel = link(gauss2,mean=['mean1','mean2'])
 
@@ -59,6 +86,23 @@ def test_link_signature(gauss2):
     "Check the model signature after linking"
     linkedmodel = link(gauss2,mean=['mean1','mean2'])
     assert linkedmodel.signature==['r', 'mean', 'std1', 'std2', 'amp1', 'amp2']
+# ======================================================================
+
+# ======================================================================
+def test_link_signature_reused_name():
+    "Check the model signature when the new name is one of the linked parameters"
+    model = Model(lambda a, b, c: np.array([a, b, c]))
+    assert link(model,a=['a','b']).signature == ['a','c']
+    assert link(model,b=['a','b']).signature == ['b','c']
+# ======================================================================
+
+# ======================================================================
+def test_link_signature_chained():
+    "Check the model signature when a link refers to the name of a previous link"
+    model = Model(lambda a, b, c: np.array([a, b, c]))
+    linkedmodel = link(model,x=['a','b'],y=['x','c'])
+    assert linkedmodel.signature == ['y']
+    assert linkedmodel._parameter_list() == ['y']
 # ======================================================================
 
 # ======================================================================

@@ -1,12 +1,12 @@
 from deerlab.dipolarkernel import dipolarkernel
 from deerlab.utils import ovl
 import numpy as np
-from deerlab.model import Model
+from deerlab.model import Model, link, relate
 from deerlab.fit import fit
 from deerlab.dipolarmodel import ExperimentInfo,dipolarpenalty, dipolarmodel, ex_4pdeer, ex_3pdeer,ex_fwd5pdeer, ex_rev5pdeer, ex_sifter, ex_ridme, ex_dqc
 from deerlab import dd_gauss,dd_gauss2,bg_hom3d,bg_exp,UQResult
 from deerlab.utils import assert_docstring
-from pytest import fixture 
+from pytest import fixture, raises 
 
 # ======================================================================
 def test_type(): 
@@ -232,7 +232,69 @@ def test_fit_1pathways(V1path):
 # ======================================================================
 
 # ======================================================================
-def test_fit_2pathways(V2path): 
+def test_fit_renamed_background_parameter(V1path): 
+    "Check that a model with a renamed background parameter can be fitted"
+
+    Vmodel = dipolarmodel(t,r,dd_gauss,bg_hom3d,npathways=1)
+    Vmodel.rename_parameter('conc','c')
+
+    assert hasattr(Vmodel.Bmodel,'c') and not hasattr(Vmodel.Bmodel,'conc')
+    result = fit(Vmodel,V1path,ftol=1e-4)
+
+    assert np.allclose(result.model,V1path)
+    assert np.allclose(result.bg,result.evaluate(Vmodel.Bmodel,t))
+# ======================================================================
+
+# ======================================================================
+def test_rename_parameter_background_conflict():
+    "Check that a rename that fails on the background model leaves both models unchanged"
+
+    Vmodel = dipolarmodel(t,r,dd_gauss,bg_hom3d,npathways=1)
+    # After relate, conc is no longer a parameter of Vmodel but still one of its background model
+    Vmodel = relate(Vmodel,conc=lambda mod: 100*mod)
+    signature = list(Vmodel.signature)
+
+    with raises(KeyError):
+        Vmodel.rename_parameter('reftime','conc')
+
+    assert hasattr(Vmodel,'reftime') and hasattr(Vmodel.Bmodel,'reftime')
+    assert not hasattr(Vmodel,'conc')
+    assert Vmodel.signature == signature
+# ======================================================================
+
+# ======================================================================
+def test_fit_linked_distribution_parameters(Bfcn):
+    "Check that a model with linked distance distribution parameters can be fitted"
+
+    # Two Gaussians of equal width
+    P = dd_gauss2(r,3,0.3,4,0.3,0.5,0.5)
+    V = 1e5*dipolarkernel(t,r,mod=0.3,bg=Bfcn)@P
+    Vmodel = link(dipolarmodel(t,r,dd_gauss2,bg_hom3d,npathways=1),std=['std1','std2'])
+    Vmodel.mean1.par0 = 3
+    Vmodel.mean2.par0 = 4
+    Vmodel.std.par0 = 0.3
+    Vmodel.mod.par0 = 0.3
+
+    assert Vmodel.Bmodel._parameter_list() == ['conc','mod','reftime']
+    result = fit(Vmodel,V,ftol=1e-4)
+
+    assert np.allclose(result.model,V)
+    assert np.allclose(result.bg,result.evaluate(Vmodel.Bmodel,t))
+# ======================================================================
+
+# ======================================================================
+def test_link_background_parameters():
+    "Check that linking background parameters links them in the background model too"
+
+    Vmodel = dipolarmodel(t,r,dd_gauss,bg_hom3d,npathways=2)
+    Vmodel = link(Vmodel,c=['conc'],t0=['reftime1','reftime2'],lam=['lam2','mean'])
+
+    assert Vmodel.Bmodel._parameter_list() == ['c','lam','lam1','t0']
+    assert set(Vmodel.Bmodel._parameter_list()) <= set(Vmodel._parameter_list())
+# ======================================================================
+
+# ======================================================================
+def test_fit_2pathways(V2path):
     "Check that the model can be correctly fitted with two dipolar pathways"
 
     Vmodel = dipolarmodel(t,r,dd_gauss,bg_hom3d,npathways=2)
@@ -259,7 +321,22 @@ def test_fit_3pathways(V3path):
 # ======================================================================
 
 # ======================================================================
-def test_freeze_fit_linear(V1path): 
+def test_fit_nonparametric_scalar_bounds(V1path,Pr):
+    "Check that a non-parametric model can be fitted with scalar bounds on the distribution"
+
+    Vmodel = dipolarmodel(t,r,Bmodel=bg_hom3d,npathways=1)
+    Vmodel.P.set(lb=0)
+    assert len(Vmodel.getmetadata()['units'])==Vmodel.Nparam
+
+    result = fit(Vmodel,V1path,ftol=1e-4)
+
+    # ovl normalizes its inputs in place: pass a copy of the shared fixture
+    assert ovl(result.P,Pr.copy())>0.9
+    assert len(result.PUncert.ci(95))==len(r)
+# ======================================================================
+
+# ======================================================================
+def test_freeze_fit_linear(V1path):
     "Check that the model can be correctly fitted with a frozen linear parameter"
     
     dd_model = dd_gauss

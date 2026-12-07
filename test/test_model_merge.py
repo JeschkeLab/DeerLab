@@ -434,3 +434,25 @@ def test_pickle_merged_model():
         os.remove("pickled_model.pkl") 
         raise exception
 # ======================================================================
+
+# ======================================================================
+def _model_normalized_first():
+    "Model whose normalized linear parameter comes first in the vector but last alphabetically"
+    x = np.linspace(0,10,100)
+    model = Model(lambda: np.stack([dl.dd_gauss(x,3,0.2),dl.dd_gauss(x,5,0.3)],axis=1))
+    model.addlinear('b',lb=0,par0=1,normalization=lambda b: b/np.sum(b))
+    model.addlinear('a',lb=0,par0=1)
+    return model
+
+def test_twomodels_normalization_order(): 
+    "Check that each linear parameter keeps its own normalization"
+    model = merge(_model_normalized_first(),_model_normalized_first())
+    assert model.b_1.normalization is not None and model.b_2.normalization is not None
+    assert model.a_1.normalization is None and model.a_2.normalization is None
+
+    # Only the normalized parameters get a normalization factor in the fit
+    y = _model_normalized_first()(b=2,a=1)
+    results = fit(model,[y,y])
+    assert hasattr(results,'b_1_scale') and hasattr(results,'b_2_scale')
+    assert not hasattr(results,'a_1_scale') and not hasattr(results,'a_2_scale')
+# ======================================================================

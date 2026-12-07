@@ -409,6 +409,129 @@ def test_preserve_original(mock_data):
     assert model._parameter_list() == ['mean','std']
 # ======================================================================
 
+# ======================================================================
+def test_preserve_original_signature(mock_data):
+    "Check that fitting does not change the signature of the original model"
+    model = Model(gauss_fixed_axis)
+    model.mean.par0 = 3
+    model.std.par0 = 0.2
+
+    _ = fit(model,mock_data)
+    _ = fit(model,mock_data)
+    assert model.signature == ['mean','std']
+# ======================================================================
+
+# ======================================================================
+def test_vector_parameter_scalar_attributes():
+    "Check that scalar attributes of a vector parameter apply to all its elements"
+    model = Model(bigauss_design_matrix_fixed_axis)
+    model.mean1.set(par0=2, lb=0, ub=10)
+    model.mean2.set(par0=6, lb=0, ub=10)
+    model.std1.set(par0=0.5, lb=0.1, ub=5)
+    model.std2.set(par0=0.5, lb=0.1, ub=5)
+    model.addlinear('amp', vec=2, par0=1, unit='a.u.')
+    model.amp.set(lb=0)
+    meta = model.getmetadata()
+    assert all(len(meta[key])==model.Nparam for key in ['lb','ub','par0','frozen','linear','values','units'])
+    assert np.all(meta['units'][-2:]=='a.u.')
+
+    data = bigauss_fixed_axis(3,5,0.5,0.3,0.4,0.6)
+    result = fit(model,data)
+    assert np.allclose(result.amp,[0.4,0.6],rtol=1e-2)
+# ======================================================================
+
+# ======================================================================
+def test_to_dict_vector_parameter():
+    "Check that to_dict keeps all elements of a vector parameter"
+    model = Model(identity_matrix_fixed_axis)
+    model.addlinear('P', vec=len(x), lb=0, unit='nm')
+    params = model.to_dict()['parameters']
+    assert [param['name'] for param in params] == ['P']
+    assert len(params[0]['lb'])==len(x) and np.all(params[0]['lb']==0)
+    assert params[0]['unit'] == 'nm'
+# ======================================================================
+
+# ======================================================================
+def test_fit_normalized_parameter_array_bound(mock_data):
+    "Check that a normalized scalar linear parameter can have a one-element bound"
+    model = Model(bigauss_design_matrix_fixed_axis)
+    model.mean1.set(par0=3, lb=0, ub=10)
+    model.mean2.set(par0=4, lb=0, ub=10)
+    model.std1.set(par0=0.5, lb=0.1, ub=5)
+    model.std2.set(par0=0.2, lb=0.1, ub=5)
+    model.addlinear('amp1', lb=[0], normalization=lambda amp1: 2*amp1)
+    model.addlinear('amp2', lb=0)
+    result = fit(model,mock_data)
+    assert np.isclose(result.amp1,2*0.5,rtol=1e-2)
+# ======================================================================
+
+# ======================================================================
+def test_fit_normalized_single_linear_parameter(mock_data_noise):
+    "Check the uncertainty of a model whose only linear parameter is normalized"
+    model = Model(gauss_fixed_axis)
+    model.mean.set(par0=3, lb=1, ub=8)
+    model.std.set(par0=0.5, lb=0.1, ub=3)
+    model.addlinear('amp', lb=0, normalization=lambda amp: 2*amp)
+    data = gauss_fixed_axis(3,0.5)*0.5 + whitegaussnoise(x,0.01,seed=1)
+    result = fit(model,data)
+    assert np.isclose(result.amp,2*0.5,rtol=5e-2)
+    # Each parameter's uncertainty carries its own bounds
+    assert result.meanUncert.lb==1 and result.meanUncert.ub==8
+    assert result.ampUncert.lb==0 and result.ampUncert.ub==np.inf
+# ======================================================================
+
+# ======================================================================
+def test_fit_normalized_parameter_bounds_scaled():
+    "Check that the uncertainty of a normalized parameter uses the bounds of the normalized value"
+    model = Model(gauss_fixed_axis)
+    model.mean.set(par0=3, lb=1, ub=8)
+    model.std.set(par0=0.5, lb=0.1, ub=3)
+    # The raw amplitude (0.5) is within its bounds, the normalized one (2.0) is above ub
+    model.addlinear('amp', lb=0, ub=0.8, normalization=lambda amp: 4*amp)
+    data = gauss_fixed_axis(3,0.5)*0.5 + whitegaussnoise(x,0.01,seed=1)
+    result = fit(model,data)
+    assert np.isclose(result.amp,4*0.5,rtol=5e-2)
+    assert np.isclose(result.ampUncert.ub,4*0.8)
+    # The confidence interval is not clipped at the raw upper bound
+    ci = result.ampUncert.ci(95)
+    assert np.all(ci > 0.8) and ci[0] <= result.amp <= ci[1]
+# ======================================================================
+
+# ======================================================================
+def test_fit_bootstrap_bounds_order(mock_data_noise):
+    "Check that the bootstrap bounds follow the order of the fitted parameter vector"
+    model = Model(bigauss_design_matrix_fixed_axis)
+    model.mean1.set(par0=3, lb=0, ub=10)
+    model.mean2.set(par0=4, lb=0, ub=10)
+    model.std1.set(par0=0.5, lb=0.1, ub=5)
+    model.std2.set(par0=0.2, lb=0.1, ub=5)
+    model.addlinear('amp1', lb=0, ub=5, normalization=lambda amp1: 2*amp1)
+    model.addlinear('amp2', lb=-1, ub=6)
+    result = fit(model,mock_data_noise,bootstrap=3)
+    # Fitted vector: non-linear parameters (incl. the normalization factor amp1_scale), then linear ones
+    assert np.array_equal(result.paramUncert.lb, [0,0,0.1,0.1,-np.inf,0,-1])
+    assert np.array_equal(result.paramUncert.ub, [10,10,5,5,np.inf,5,6])
+# ======================================================================
+
+# ======================================================================
+def test_rename_parameter():
+    "Check that renaming a parameter updates its name and the model signature"
+    model = Model(gauss,constants='axis')
+    model.rename_parameter('mean','center')
+    assert model._parameter_list() == ['center','std']
+    assert model.center.name == 'center'
+    assert model.signature == ['axis','center','std']
+# ======================================================================
+
+# ======================================================================
+def test_rename_parameter_existing():
+    "Check that a parameter cannot be renamed to the name of another parameter"
+    model = Model(gauss,constants='axis')
+    with pytest.raises(KeyError):
+        model.rename_parameter('mean','std')
+    assert model._parameter_list() == ['mean','std']
+# ======================================================================
+
 def test_freeze():
 # ================================================================
     "Check that a model parameter can be frozen to a fixed value"
