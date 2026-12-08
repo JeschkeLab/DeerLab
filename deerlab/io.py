@@ -248,7 +248,8 @@ def json_loads(json_string):
     elif object_class == 'UQResult':
         return UQResult.from_dict(payload)
     elif object_class == 'Model':
-        return Model.from_dict(payload)
+        raise TypeError("A Model cannot be rebuilt from its saved representation, because it does not contain the model function. "
+                        "Construct the model, then apply the saved parameter settings with Model.set_parameters_from_dict().")
     else:
         raise ValueError(f"Unsupported object type '{object_class}' in JSON string.")
 #=======================================================================================
@@ -300,5 +301,5 @@ def load(filename, format=None):
         dict_output.pop('object_class')
         return UQResult.from_dict(dict_output)
     elif dict_output['object_class'] == 'Model':
-        dict_output.pop('object_class')
-        return Model.from_dict(dict_output)
+        raise TypeError("A Model cannot be rebuilt from its saved representation, because it does not contain the model function. "
+                        "Construct the model, then apply the saved parameter settings with Model.set_parameters_from_dict().")

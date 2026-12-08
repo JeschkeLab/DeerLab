@@ -122,7 +122,7 @@ def test_construction_names():
     "Check that the model is contructed correctly with the correct parameter names"
     model = Model(gauss_fixed_axis)
 
-    assert 'mean' in model.__dict__ and 'std' in model.__dict__
+    assert 'mean' in model._params and 'std' in model._params
 # ================================================================
 
 def test_parameters_set():
@@ -194,7 +194,7 @@ def test_addlinear_names():
     model.addlinear('amp1',lb=0)
     model.addlinear('amp2',lb=0)
 
-    assert 'amp1' in model.__dict__ and 'amp2' in model.__dict__
+    assert 'amp1' in model._params and 'amp2' in model._params
 # ================================================================
 
 def test_addlinear_set():
@@ -214,7 +214,7 @@ def test_addlinear_normalization():
     model.addlinear('amp1',lb=0, normalization=lambda x: 2*x)
     model.addlinear('amp2',lb=0, normalization=lambda x: 3*x)
 
-    assert 'amp1' in model.__dict__ and 'amp2' in model.__dict__
+    assert 'amp1' in model._params and 'amp2' in model._params
 # ================================================================
 
 def test_addlinear_call_keywords():
@@ -269,7 +269,7 @@ def test_addlinear_vector_names():
     model = Model(identity_matrix_fixed_axis)
     model.addlinear('gaussian', vec=100)
 
-    assert 'gaussian' in model.__dict__ 
+    assert 'gaussian' in model._params 
 # ================================================================
 
 def test_addlinear_vector_set():
@@ -319,7 +319,7 @@ def test_mixed_vector_names():
     model = Model(scaled_identity_matrix_fixed_axis)
     model.addlinear('gaussian', vec=100)
 
-    assert 'gaussian' in model.__dict__  and 'scale' in model.__dict__ 
+    assert 'gaussian' in model._params  and 'scale' in model._params 
 # ================================================================
 
 def test_mixed_vector_call_keywords():
@@ -406,7 +406,7 @@ def test_preserve_original(mock_data):
     model.std.par0 = 0.2
     
     _ = fit(model,mock_data)
-    assert model._parameter_list() == ['mean','std']
+    assert sorted(model._params) == ['mean','std']
 # ======================================================================
 
 # ======================================================================
@@ -518,7 +518,7 @@ def test_rename_parameter():
     "Check that renaming a parameter updates its name and the model signature"
     model = Model(gauss,constants='axis')
     model.rename_parameter('mean','center')
-    assert model._parameter_list() == ['center','std']
+    assert sorted(model._params) == ['center','std']
     assert model.center.name == 'center'
     assert model.signature == ['axis','center','std']
 # ======================================================================
@@ -529,7 +529,7 @@ def test_rename_parameter_existing():
     model = Model(gauss,constants='axis')
     with pytest.raises(KeyError):
         model.rename_parameter('mean','std')
-    assert model._parameter_list() == ['mean','std']
+    assert sorted(model._params) == ['mean','std']
 # ======================================================================
 
 def test_freeze():
@@ -645,7 +645,7 @@ def test_fit_model_confidence_intervals(mock_data,model_type,method):
     else: 
         results = fit(model,mock_data + whitegaussnoise(x,0.01,seed=1))
     
-    for param in model._parameter_list(): 
+    for param in sorted(model._params): 
         parfit = getattr(results,param)
         ci_lower,ci_upper = getattr(results,f'{param}Uncert').ci(95).T
         if getattr(results,f'{param}Uncert').type=='bootstrap':
@@ -934,4 +934,206 @@ def test_masking_chi2red(mock_data_corrupted, mock_x, mask):
     results_masked = fit(model,noisy_data,mock_x,mask=mask,noiselvl=noiselvl)
 
     assert results_masked.stats['chi2red']<results.stats['chi2red'] and abs(results_masked.stats['chi2red']-1)<0.2
+# ======================================================================
+# ======================================================================
+# Parameter bookkeeping
+# ======================================================================
+from copy import copy, deepcopy
+import pickle
+from deerlab.model import Parameter, link, relate, merge, lincombine
+
+def _assert_consistent(model):
+    "Check that the signature, parameter order, sizes and layout of a model agree"
+    order = model._order()
+    constants = [name for name,_ in model._constants]
+    assert [name for name in model.signature if name not in constants] == order
+    assert sorted(order) == sorted(model._params)
+    linear = [model._params[name].linear for name in order]
+    assert linear == sorted(linear), 'non-linear parameters must come first'
+    layout = model._layout()
+    assert list(layout) == order
+    assert sum(model._params[name].size for name in order) == model.Nparam
+    assert model.Nparam == (layout[order[-1]].stop if order else 0)
+    assert model.Nnonlin + model.Nlin == model.Nparam
+    for name in order:
+        if model._params[name].linear:
+            assert layout[name].start >= model.Nnonlin
+        else:
+            assert layout[name].stop <= model.Nnonlin
+
+def _bigauss_model():
+    model = Model(bigauss_design_matrix,constants='axis')
+    model.addlinear('amp',vec=2,lb=0,par0=1)
+    return model
+
+def test_consistent_after_operations():
+    "Check that signature, order, sizes and layout agree after every model operation"
+    model = _bigauss_model()
+    _assert_consistent(model)
+    model.addnonlinear('extra',par0=1)
+    _assert_consistent(model)
+    model.rename_parameter('extra','other')
+    _assert_consistent(model)
+    _assert_consistent(link(model,mean=['mean1','mean2']))
+    _assert_consistent(relate(model,std1=lambda std2: std2))
+    _assert_consistent(merge(model,_bigauss_model()))
+    _assert_consistent(lincombine(model,_bigauss_model()))
+    _assert_consistent(merge(model,_bigauss_model(),addweights=True))
+# ======================================================================
+
+# ======================================================================
+def test_nonlinear_parameters_first():
+    "Check that non-linear parameters added after linear ones still come first"
+    model = Model(gauss,constants='axis')
+    model.addlinear('amp',par0=1)
+    model.addnonlinear('extra',par0=1)
+    assert model._order() == ['mean','std','extra','amp']
+    assert model.signature == ['axis','mean','std','extra','amp']
+    assert np.allclose(model(x,3,0.5,7,2), 2*gauss(x,3,0.5))
+    assert np.allclose(model(axis=x,amp=2,extra=7,std=0.5,mean=3), 2*gauss(x,3,0.5))
+# ======================================================================
+
+# ======================================================================
+def test_fit_preserves_input_model():
+    "Check that fitting adds no parameters to the input model and keeps its parameter objects"
+    model = Model(gauss_fixed_axis)
+    model.mean.set(par0=3,lb=0,ub=10)
+    model.std.set(par0=0.5,lb=0.1,ub=5)
+    params = dict(model._params)
+    result = fit(model,gauss_fixed_axis(3,0.5))
+    assert model._params == params and model.signature == ['mean','std']
+    assert np.isclose(result.mean,3)
+# ======================================================================
+
+# ======================================================================
+def test_copy_has_own_parameters():
+    "Check that a copied model can be changed without changing the original"
+    model = Model(gauss,constants='axis')
+    model.mean.par0 = 3
+    for newmodel in [copy(model),deepcopy(model),model.copy()]:
+        newmodel.mean.par0 = 5
+        newmodel.addnonlinear('extra')
+        assert model.mean.par0 == 3 and 'extra' not in model._params
+        assert np.allclose(newmodel(x,3,0.5,1), model(x,3,0.5))
+# ======================================================================
+
+# ======================================================================
+def test_pickle_roundtrip():
+    "Check that a model can be pickled and unpickled"
+    model = _bigauss_model()
+    model.mean1.par0 = 3
+    newmodel = pickle.loads(pickle.dumps(model))
+    assert newmodel.signature == model.signature and newmodel.mean1.par0 == 3
+    assert np.allclose(newmodel(x,3,5,0.5,0.6,[1,2]), model(x,3,5,0.5,0.6,[1,2]))
+# ======================================================================
+
+# ======================================================================
+def test_parameters_cannot_be_replaced():
+    "Check that model parameters cannot be overwritten by assignment"
+    model = Model(gauss,constants='axis')
+    with pytest.raises(AttributeError):
+        model.mean = 3
+    assert isinstance(model.mean,Parameter)
+# ======================================================================
+
+# ======================================================================
+def test_vector_parameter_attributes():
+    "Check that element-wise attributes of vector parameters are broadcast and checked"
+    model = Model(identity_matrix_fixed_axis)
+    model.addlinear('P',vec=len(x))
+    model.P.set(lb=0,par0=np.ones(len(x)))
+    assert model.P.lb.shape == (len(x),) and np.all(model.P.lb==0)
+    with pytest.raises(ValueError):
+        model.P.set(ub=np.ones(3))
+    model.P.freeze(0.5)
+    assert np.all(model.P.frozen) and np.all(model.P.value==0.5)
+    model.P.unfreeze()
+    assert not np.any(model.P.frozen)
+# ======================================================================
+
+# ======================================================================
+def test_linearity_is_fixed():
+    "Check that the linearity of a parameter cannot be changed"
+    model = Model(gauss,constants='axis')
+    model.mean.set(linear=False)
+    with pytest.raises(AttributeError):
+        model.mean.set(linear=True)
+# ======================================================================
+
+# ======================================================================
+def test_set_parameters_from_dict():
+    "Check that parameter settings can be applied from a dictionary representation"
+    model = _bigauss_model()
+    model.mean1.set(lb=1,ub=8,par0=3,unit='nm',description='First mean')
+    model.std2.freeze(0.4)
+    model.amp.set(ub=5)
+    settings = model.to_dict()
+
+    newmodel = _bigauss_model()
+    newmodel.set_parameters_from_dict(settings)
+    for name in model._order():
+        for attribute in ['lb','ub','par0','frozen','value','unit','description']:
+            assert np.array_equal(getattr(newmodel._params[name],attribute),getattr(model._params[name],attribute))
+
+    with pytest.raises(KeyError):
+        Model(gauss,constants='axis').set_parameters_from_dict(settings)
+# ======================================================================
+
+# ======================================================================
+def test_deprecated_internals():
+    "Check that the deprecated internal interface warns and still works"
+    model = _bigauss_model()
+    model.addnonlinear('extra')
+    with pytest.warns(DeprecationWarning):
+        assert model._parameter_list() == ['amp','extra','mean1','mean2','std1','std2']
+    with pytest.warns(DeprecationWarning):
+        assert model._parameter_list(order='vector') == ['mean1','mean2','std1','std2','extra','amp']
+    with pytest.warns(DeprecationWarning):
+        assert model._constantsInfo == [{'argkey':'axis','argidx':0}]
+    with pytest.warns(DeprecationWarning):
+        assert np.allclose(model.nonlinmodel(x,3,5,0.5,0.6,1), bigauss_design_matrix(x,3,5,0.5,0.6))
+    with pytest.warns(DeprecationWarning):
+        assert model.mean2.idx == 1 and np.array_equal(model.amp.idx,[5,6])
+    with pytest.warns(DeprecationWarning):
+        assert np.array_equal(model._getvector('linear'),[False]*5+[True]*2)
+    with pytest.warns(DeprecationWarning):
+        lin,nonlin = model._split_linear(np.arange(7))
+    assert np.array_equal(lin,[5,6]) and np.array_equal(nonlin,[0,1,2,3,4])
+# ======================================================================
+
+# ======================================================================
+@pytest.mark.parametrize('model_type', ['semiparametric_normalized','nonparametric_vec_normalized'])
+def test_propagate_normalized_parameter(mock_data,mock_x,model_type):
+    "Check that propagating through a model with a normalized linear parameter gives its fitted response"
+    if model_type=='semiparametric_normalized':
+        model = Model(bigauss_design_matrix,constants='axis')
+        model.mean1.set(lb=0, ub=10, par0=2)
+        model.mean2.set(lb=0, ub=10, par0=4)
+        model.std1.set(lb=0.01, ub=5, par0=0.2)
+        model.std2.set(lb=0.01, ub=5, par0=0.2)
+        model.addlinear('amps',lb=0, ub=5, vec=2, normalization=lambda amps: amps/np.sum(amps))
+    else:
+        model = _generate_model(model_type)
+    results = fit(model,mock_data,mock_x)
+    response = results.evaluate(model,mock_x)
+    assert np.allclose(results.propagate(model,mock_x).mean,response)
+    assert np.allclose(response,results.model,atol=1e-6)
+# ======================================================================
+
+# ======================================================================
+def test_parameter_named_like_metadata():
+    "Check that parameters can take the names of the model's metadata attributes"
+    model = Model(lambda axis, name, description: name*axis + description, constants='axis')
+    _assert_consistent(model)
+    assert isinstance(model.name,Parameter) and isinstance(model.description,Parameter)
+    model.name.set(lb=0, ub=5, par0=1)
+    model.description.set(lb=-5, ub=5, par0=0)
+    assert np.allclose(model(x,name=2,description=1), 2*x+1)
+    results = fit(model,2*x+1,x)
+    assert np.allclose(results.model,2*x+1)
+
+    model = Model(lambda axis, a: a*axis, constants='axis')
+    model.rename_parameter('a','parents')
+    assert isinstance(model.parents,Parameter)
+    assert np.allclose(model(x,parents=3), 3*x)
 # ======================================================================
