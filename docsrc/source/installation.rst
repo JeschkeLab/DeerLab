@@ -46,6 +46,7 @@ DeerLab installs the following packages:
 * `numexpr <https://github.com/pydata/numexpr>`_ - A fast numerical expression evaluator for NumPy
 * `h5py <https://www.h5py.org/>`_ - A Python interface to the HDF5 binary data format
 * `quadprog <https://pypi.org/project/quadprog/>`_ - A quadratic programming solver
+* `threadpoolctl <https://github.com/joblib/threadpoolctl>`_ - Control of the thread pools of BLAS libraries
 
 Importing DeerLab
 ------------------

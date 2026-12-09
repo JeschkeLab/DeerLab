@@ -3,6 +3,7 @@ from deerlab.solvers import snlls
 from deerlab.fitresult import FitResult
 from deerlab.utils import formatted_table, parse_multidatasets
 from deerlab.bootstrap_analysis import bootstrap_analysis
+from deerlab.blasthreads import limit_blas_threads
 from deerlab.classes import UQResult
 from sys import stdout
 
@@ -252,6 +253,7 @@ def _insert_snlls_optionals_docstrings():
     return decorator
 
 #==============================================================================================
+@limit_blas_threads
 @_insert_snlls_optionals_docstrings()
 def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=None, mask=None, weights=None,
                 regparam='aic',reg='auto',regparamrange=None, bootcores=1,**kwargs):

@@ -49,6 +49,8 @@ Reference Index
     goodness_of_fit
     save
     load
+    set_num_threads
+    get_num_threads
 
     
 .. rubric:: Dipolar EPR functions
