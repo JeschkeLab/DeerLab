@@ -14,8 +14,10 @@ from contextlib import contextmanager
 from joblib import cpu_count, effective_n_jobs
 from threadpoolctl import threadpool_limits
 
-# Default cap on the number of BLAS threads. After major changes this should be reprofiled to check it is still correct
-_DEFAULT_MAX_THREADS = 4
+# Default cap on the number of BLAS threads. One thread was fastest for typical DeerLab
+# problems with OpenBLAS on Intel/Windows; only large problems (e.g. 1500 time points,
+# 400 distances) gained from more. After major changes this should be reprofiled.
+_DEFAULT_MAX_THREADS = 1
 
 _AUTO = 'auto'
 _num_threads = _AUTO
@@ -38,8 +40,8 @@ def set_num_threads(n='auto'):
     n : int, ``'auto'`` or None, optional
         Maximum number of BLAS threads.
 
-        * ``'auto'`` : Use at most 4 threads, or the number of physical cores if smaller (default).
-          DeerLab's matrices are small, and many BLAS threads slow them down.
+        * ``'auto'`` : Use 1 thread (default). DeerLab's matrices are small, and more
+          BLAS threads slow them down. Large problems can gain from a few more threads.
         * int : Use at most ``n`` threads.
         * ``None`` : Leave the BLAS thread settings untouched, e.g. to manage them yourself.
 
@@ -67,7 +69,7 @@ def get_num_threads():
     if _num_threads is None:
         return None
     if _num_threads == _AUTO:
-        return max(1, min(_DEFAULT_MAX_THREADS, cpu_count(only_physical_cores=True)))
+        return _DEFAULT_MAX_THREADS
     return _num_threads
 
 
