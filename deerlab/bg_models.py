@@ -24,15 +24,15 @@ def hyp2f1_repro(a,b,c,z):
 
 def _docstring(model,notes):
 #---------------------------------------------------------------------------------------
-    args = model._parameter_list(order='vector')
-    args.insert(model._constantsInfo[0]['argidx'],model._constantsInfo[0]['argkey'])
+    args = model.signature
+    constant = model._constants[0][0]
 
     parameters = ''
     for arg in args:
-        if arg==model._constantsInfo[0]['argkey']:
+        if arg==constant:
             type = 'array_like'
             parameters += f'\n    {arg} : {type} \n        Time vector, in microseconds.'
-        elif len(np.atleast_1d(getattr(model,arg).idx))>1:
+        elif model._params[arg].size>1:
             type = 'array_like'
             parameters += f'\n    {arg} : {type} \n        {str(getattr(model,arg).description):s}'
         else: 
@@ -62,7 +62,7 @@ def _docstring(model,notes):
     string += '\n'
     table = []
     table.append(['Name','Lower','Upper','Type','Frozen','Unit','Description'])  
-    for n, paramname in enumerate(model._parameter_list(order='vector')): 
+    for n, paramname in enumerate(model._order()): 
         param_str = f'``{paramname}``'
         lb_str = f'{np.atleast_1d(getattr(model,paramname).lb)[0]:5.3g}'
         ub_str = f'{np.atleast_1d(getattr(model,paramname).ub)[0]:5.3g}'

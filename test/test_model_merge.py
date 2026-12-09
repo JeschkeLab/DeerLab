@@ -3,7 +3,8 @@ import deerlab as dl
 from deerlab.model import Model,merge
 from deerlab.fit import fit
 from deerlab.utils import store_pickle, read_pickle
-import os 
+import os
+import pytest
 
 # ======================================================================
 def test_type(): 
@@ -23,7 +24,7 @@ def test_preserve_original():
     model2 = dl.bg_hom3d
 
     _ = merge(model1,model2)
-    assert model1._parameter_list() == ['mean','std'] and model2._parameter_list() == ['conc','lam']
+    assert sorted(model1._params) == ['mean','std'] and sorted(model2._params) == ['conc','lam']
 # ======================================================================
 
 # ======================================================================
@@ -63,7 +64,7 @@ def test_twomodels_Nparam_list():
     model2 = dl.dd_gauss2
 
     model = merge(model1,model2)
-    assert model.Nparam == len(model._parameter_list())
+    assert model.Nparam == len(sorted(model._params))
 # ======================================================================
 
 # ======================================================================
@@ -73,7 +74,7 @@ def test_twomodels_param_names():
     model2 = dl.dd_gauss
 
     model = merge(model1,model2)
-    assert all([ str in model._parameter_list() for str in ['mean_1','mean_2','std_1','std_2'] ])
+    assert all([ str in sorted(model._params) for str in ['mean_1','mean_2','std_1','std_2'] ])
 # ======================================================================
 
 # ======================================================================
@@ -84,7 +85,7 @@ def test_twomodels_default_linear():
     model2 = dl.dd_gauss
 
     model = merge(model1,model2)
-    assert 'scale_2' in model._parameter_list()
+    assert 'scale_2' in sorted(model._params)
 # ======================================================================
 
 # ======================================================================
@@ -165,7 +166,7 @@ def test_threemodels_Nparam_list():
 
     model = merge(model1,model2,model3)
 
-    assert model.Nparam == len(model._parameter_list())
+    assert model.Nparam == len(sorted(model._params))
 # ======================================================================
 
 # ======================================================================
@@ -177,7 +178,7 @@ def test_threemodels_param_names():
 
     model = merge(model1,model2,model3)
 
-    assert all([ str in model._parameter_list() for str in ['mean_1','mean_2','mean_3','std_1','std_2','std_3'] ])
+    assert all([ str in sorted(model._params) for str in ['mean_1','mean_2','mean_3','std_1','std_2','std_3'] ])
 # ======================================================================
 
 # ======================================================================
@@ -190,7 +191,7 @@ def test_threemodels_default_linear():
 
     model = merge(model1,model2,model3)
 
-    assert [scaleparam in model._parameter_list() for scaleparam in ['scale_1','scale_2','scale_3']]
+    assert [scaleparam in sorted(model._params) for scaleparam in ['scale_1','scale_2','scale_3']]
 # ======================================================================
 
 # ======================================================================
@@ -285,7 +286,7 @@ def test_vec_param_names():
     model2 = model_vec
 
     model = merge(model1,model2)
-    assert all([ str in model._parameter_list() for str in ['mean_1','std_1','Pvec_2'] ])
+    assert all([ str in sorted(model._params) for str in ['mean_1','std_1','Pvec_2'] ])
 # ======================================================================
 
 # ======================================================================
@@ -455,4 +456,56 @@ def test_twomodels_normalization_order():
     results = fit(model,[y,y])
     assert hasattr(results,'b_1_scale') and hasattr(results,'b_2_scale')
     assert not hasattr(results,'a_1_scale') and not hasattr(results,'a_2_scale')
+# ======================================================================
+
+# ======================================================================
+def test_twomodels_addweights_normalization():
+    "Check that merging with weights keeps the normalization of each linear parameter"
+    model = merge(_model_normalized_first(),_model_normalized_first(),addweights=True)
+    assert model.b_1.normalization is not None and model.b_2.normalization is not None
+    assert model.a_1.normalization is None and model.a_2.normalization is None
+
+    y = _model_normalized_first()(b=2,a=1)
+    results = fit(model,[y,y])
+    assert hasattr(results,'b_1_scale') and hasattr(results,'b_2_scale')
+# ======================================================================
+
+# ======================================================================
+def test_fit_constants_different_lengths():
+    "Check that a merged model can be fitted to datasets whose constants have different lengths"
+    x1 = np.linspace(0,10,80)
+    x2 = np.linspace(0,10,120)
+    y1 = dl.dd_gauss(x1,3,0.5)
+    y2 = 2*dl.dd_gauss(x2,4,0.5)
+    results = fit(merge(dl.dd_gauss,dl.dd_gauss),[y1,y2],x1,x2)
+    assert np.allclose(results.model[0],y1,atol=1e-4) and np.allclose(results.model[1],y2,atol=1e-4)
+# ======================================================================
+
+# ======================================================================
+def test_addweights_input_changed_later():
+    "Check that a model merged with weights is not affected by later changes to the input model"
+    model = Model(lambda x: np.stack([x,x**2],axis=1),constants='x')
+    model.addlinear('u')
+    model.addlinear('v')
+    model = dl.link(model,w=['u','v'])
+    x = np.linspace(0,1,5)
+    mergedmodel = merge(model,model,addweights=True)
+    expected = mergedmodel(x,x,1,1,2,2)
+    model.addlinear('extra')
+    assert np.allclose(mergedmodel(x,x,1,1,2,2),expected)
+# ======================================================================
+
+# ======================================================================
+@pytest.mark.parametrize('combine',[merge,dl.lincombine],ids=['merge','lincombine'])
+def test_parents_changed_later(combine):
+    "Check that a combined model is not affected by later changes to its parent models"
+    model = Model(lambda x: np.stack([x,x**2],axis=1),constants='x')
+    model.addlinear('u')
+    model.addlinear('v')
+    model = dl.link(model,w=['u','v'])
+    x = np.linspace(0,1,5)
+    combinedmodel = combine(model,model)
+    expected = combinedmodel(x,x,2,3)
+    combinedmodel.parents[0].addlinear('extra')
+    assert all(np.allclose(y,y0) for y,y0 in zip(np.atleast_2d(combinedmodel(x,x,2,3)),np.atleast_2d(expected)))
 # ======================================================================

@@ -559,7 +559,8 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
 
     if includeExtrapenalty:
         extrapenalty_ = [penalty for penalty in extrapenalty]
-        extrapenalty = [lambda pnonlin, plin: penalty(_unfrozen_subset(pnonlin,nonlin_frozen,nonlin_parfrozen), plin) for penalty in extrapenalty_]
+        # The default argument binds each penalty, not the last one
+        extrapenalty = [lambda pnonlin, plin, penalty=penalty: penalty(_unfrozen_subset(pnonlin,nonlin_frozen,nonlin_parfrozen), plin) for penalty in extrapenalty_]
 
     # Prepare the optimal solver setup for the linear problem
 

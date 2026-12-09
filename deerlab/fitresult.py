@@ -6,6 +6,7 @@ import difflib
 from deerlab.classes import UQResult
 from deerlab.utils import Jacobian
 from deerlab.model import Model
+from copy import copy
 
 
 
@@ -89,13 +90,7 @@ class FitResult(dict):
     
 
     def _extarct_params_from_model(self, model):
-        if callable(model):
-            try:
-                modelparam = model._parameter_list('vector')
-                function_type=False
-            except AttributeError:
-                function_type=True
-                modelparam = inspect.getfullargspec(model).args
+        modelparam = model._order()
 
         if not hasattr(self,'param'):
             raise ValueError('The fit object does not contain any fitted parameters.')
@@ -103,8 +98,8 @@ class FitResult(dict):
         # Enforce model normalization
         normfactor_keys = []
         for key in modelparam:
-            param = getattr(model,key)
-            if np.all(param.linear):
+            param = model._params[key]
+            if param.linear:
                 if param.normalization is not None:
                     normfactor_key = f'{key}_scale'
                     normfactor_keys.append(normfactor_key)
@@ -114,18 +109,6 @@ class FitResult(dict):
                     except KeyError:
                         pass
         modelparam += normfactor_keys
-        
-
-        # # Get some basic information on the parameter vector
-        # modelparam = model._parameter_list(order='vector')
-        # param_idx = [[] for _ in model._parameter_list('vector')]
-        # idxprev = 0
-        # for islinear in [False,True]:
-        #     for n,param in enumerate(model._parameter_list('vector')):
-        #         if np.all(getattr(model,param).linear == islinear):
-        #             N = len(np.atleast_1d(getattr(model,param).idx))
-        #             param_idx[n] = np.arange(idxprev,idxprev + N)
-        #             idxprev += N  
 
         fitparams = {key : fitvalue if len(fitvalue)>1 else fitvalue[0] for key, fitvalue in zip(self.paramlist,[self.param[idx] for idx in self._param_idx])}
         # Check that all parameters are in the fit object
@@ -190,11 +173,11 @@ class FitResult(dict):
         response : array_like 
             Model response at the fitted parameter values. 
         """
-        try:
-            model = model.copy()
-            modelparam = model._parameter_list('vector')
+        if isinstance(model,Model):
+            # Copy with its own parameters: normalization factors may be added to it
+            model = copy(model)
             modelparam, fitparams, fitparam_idx = self._extarct_params_from_model(model)
-        except AttributeError:
+        else:
             modelparam, fitparams, fitparam_idx = self._extract_params_from_function(model)
         
         
@@ -241,16 +224,16 @@ class FitResult(dict):
         """
         
 
-        try:
-            model = model.copy()
-            modelparam = model._parameter_list('vector')
+        if isinstance(model,Model):
+            # Copy with its own parameters: normalization factors may be added to it
+            model = copy(model)
             modelparam, fitparams, fitparam_idx = self._extarct_params_from_model(model)
-
-        except AttributeError:
+        else:
             modelparam, fitparams, fitparam_idx = self._extract_params_from_function(model)
 
 
-        response = lambda param: model(*constants,*[param[s] for s in fitparam_idx])
+        # Pass the parameters by name: their order in modelparam need not match the model signature
+        response = lambda param: model(*constants,**{name: param[s] for name,s in zip(modelparam,fitparam_idx)})
 
         jacobian = None
         paramuq = self.paramUncert

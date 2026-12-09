@@ -328,6 +328,13 @@ def dipolarbackgroundmodel(experiment=None, basis=None, parametrization='reftime
                 signature.extend(['lam'+str(i)+'_'+str(q+1) for i in exp_labels for q in range(Q)])
             signature.append('lamu')
 
+    # Evaluate the basis with its parameters passed by name: lam need not be its last argument
+    def _basis(tdip, basis_constants, lam=None):
+        params = dict(zip(basis_signature[1:], basis_constants[1:]))
+        if lam_in_basis:
+            params['lam'] = lam
+        return basis(tdip, **params)
+
     # Construct the dipolar background model
     def bckgrnd_fun(*param:tuple):
         basis_constants = list(param[0:len(basis_signature)])
@@ -348,16 +355,11 @@ def dipolarbackgroundmodel(experiment=None, basis=None, parametrization='reftime
                 delays = np.array(experiment.delays) + shift
                 trefs = experiment.reftimes(*delays)
 
-            if lam_in_basis:
-                basis_constants.append(λs[0])
-
             prod = np.ones_like(t)
             scale = 1
             for i in range(npathways):
                 scale -= λs[i]
-                if lam_in_basis:
-                    basis_constants[-1] = λs[i]
-                prod *= basis(t-trefs[i],*basis_constants[1:])
+                prod *= _basis(t-trefs[i],basis_constants,λs[i])
             return scale*prod
 
         else:
@@ -390,12 +392,10 @@ def dipolarbackgroundmodel(experiment=None, basis=None, parametrization='reftime
             # Wrap basis into a callable for dipolarbackground
             if lam_in_basis:
                 def basis_fcn(tdip, lam):
-                    bc = basis_constants.copy()
-                    bc.append(lam)
-                    return basis(tdip, *bc[1:])
+                    return _basis(tdip, basis_constants, lam)
             else:
                 def basis_fcn(tdip):
-                    return basis(tdip, *basis_constants[1:])
+                    return _basis(tdip, basis_constants)
 
             # Construct all multi-spin dipolar pathways
             paths, threespin_paths = [], []

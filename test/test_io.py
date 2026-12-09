@@ -10,6 +10,7 @@ from deerlab.io import save, load, json_dumps, json_loads
 from matplotlib.figure import Figure
 import h5py
 import io
+import json
 
 from test_uqresult import uncertainty_quantification_simulation
 
@@ -135,3 +136,19 @@ def test_UQResult_saving(uncertainty_quantification_simulation, method):
     assert np.allclose(UQresult_loaded.std, uq.std)
     assert np.allclose(UQresult_loaded.lb, uq.lb)
     assert np.allclose(UQresult_loaded.ub, uq.ub)
+# ======================================================================
+def test_model_json():
+    "Check that a model's parameter settings can be restored from JSON, but not the model itself"
+    model = dipolarmodel(np.linspace(0,3,50), np.linspace(2,5,40), dd_gauss, bg_hom3d, npathways=1)
+    model.mean.set(lb=2.5, par0=3.3)
+    model.conc.freeze(80)
+    string = json_dumps(model)
+    with pytest.raises(TypeError, match='set_parameters_from_dict'):
+        json_loads(string)
+
+    newmodel = dipolarmodel(np.linspace(0,3,50), np.linspace(2,5,40), dd_gauss, bg_hom3d, npathways=1)
+    newmodel.set_parameters_from_dict(json.loads(string))
+    assert newmodel.mean.lb==2.5 and newmodel.mean.par0==3.3
+    assert newmodel.conc.frozen and newmodel.conc.value==80
+    assert newmodel.mod.par0==model.mod.par0 and newmodel.mod.ub==model.mod.ub
+# ======================================================================
