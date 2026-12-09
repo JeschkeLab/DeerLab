@@ -34,8 +34,8 @@ def limits(monkeypatch):
 
 def test_default_cap():
 # ======================================================================
-    "Check that the default cap is 4 threads, or fewer on machines with fewer cores"
-    assert get_num_threads() == max(1,min(4,cpu_count(only_physical_cores=True)))
+    "Check that the default cap is 1 thread"
+    assert get_num_threads() == 1
 # ======================================================================
 
 def test_set_num_threads():
@@ -46,7 +46,7 @@ def test_set_num_threads():
     set_num_threads(None)
     assert get_num_threads() is None
     set_num_threads()
-    assert get_num_threads() == max(1,min(4,cpu_count(only_physical_cores=True)))
+    assert get_num_threads() == 1
 # ======================================================================
 
 @pytest.mark.parametrize('n',[0,-1,2.5,True,'four'])
