@@ -290,6 +290,18 @@ def test_SNLLS_with_frozen_parameters_Nparam():
 # ======================================================================
 
 # ======================================================================
+def test_SNLLS_no_regularization_with_empty_operator():
+    "Check that an ill-conditioned problem with fewer than three linear parameters is not regularized (the operator has no rows)"
+    x = np.linspace(2,6,100)
+    Amodel = lambda p: np.array([dd_gauss(x,p[0],0.4), dd_gauss(x,p[1],0.4)]).T
+    y = Amodel([3.6,3.65])@np.array([0.5,0.5]) + whitegaussnoise(x,0.01,seed=1)
+    # The decision to regularize is made at the start values
+    assert np.linalg.cond(Amodel([3.58,3.63])) > 10
+    fit = snlls(y,Amodel,[3.58,3.63],lb=[2,2],ub=[6,6],lbl=[0,0],uq=False)
+    assert fit.regparam == 0
+# ======================================================================
+
+# ======================================================================
 def test_docstring():
     "Check that the docstring includes all variables and keywords."
     assert_docstring(snlls)

@@ -207,7 +207,11 @@ def _evalalpha(alpha,y,A,L,solver,selmethod,noiselvl,weights):
     P = solver(AtAreg,Aty)
 
     # Moore-PeNose pseudoinverse
-    pA = np.linalg.inv(AtAreg)@wA.T
+    try:
+        pA = np.linalg.inv(AtAreg)@wA.T
+    except np.linalg.LinAlgError:
+        # Singular normal-equations matrix (e.g. a zero column of the design matrix)
+        pA = np.linalg.pinv(AtAreg)@wA.T
     # Influence matrix
     H = wA@pA
 

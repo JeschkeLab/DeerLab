@@ -295,7 +295,7 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
     reg : boolean or string, optional
         Determines the use of regularization on the solution of the linear problem.
         
-        * ``'auto'`` - Automatic decision based con the condition number of the non-linear model ``Amodel``.
+        * ``'auto'`` - Regularize models with a vector of linear parameters (e.g. a non-parametric distance distribution) if the problem is ill-conditioned. Models with only scalar linear parameters (e.g. parametric distributions) are not regularized.
         * ``True`` - Forces regularization regardless of the condition number
         * ``False`` - Disables regularization regardless of the condition number
         
@@ -460,6 +460,13 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
         # If there are no penalties in the model
         penalties = []
         extrapenalties = lambda *_: None
+
+    # Regularization is a smoothness prior over a vector of linear parameters, such as a non-parametric
+    # distance distribution. Models with only scalar linear parameters (e.g. the amplitudes of a parametric
+    # multi-Gaussian distribution) are not regularized automatically.
+    nonparametric = any(np.all(model._params[key].linear) and model._params[key].size>1 for key in model._order())
+    if isinstance(reg,str) and reg=='auto' and not nonparametric:
+        reg = False
 
     # Prepare the separable non-linear least-squares solver
     Amodel_fcn = lambda param: model._fcn(constants,param)

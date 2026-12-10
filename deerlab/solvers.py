@@ -144,6 +144,9 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
     if L is None and includeRegularization: 
         d = np.minimum(2,len(axis))
         L = dl.regoperator(axis,d)
+    # An operator without rows (e.g. the default one for fewer than three linear parameters) penalizes nothing
+    if includeRegularization and np.shape(L)[0]==0:
+        includeRegularization = False
 
 
     # Prepare the linear solver
@@ -316,7 +319,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     reg : boolean or string, optional
         Determines the use of regularization on the solution of the linear problem.
         
-        * ``'auto'`` - Automatic decision based con the condition number of the non-linear model ``Amodel``.
+        * ``'auto'`` - Automatic decision based on the condition number of the non-linear model ``Amodel``. No regularization if the regularization operator has no rows (e.g. the default one for fewer than three linear parameters).
         * ``True`` - Forces regularization regardless of the condition number
         * ``False`` - Disables regularization regardless of the condition number
         

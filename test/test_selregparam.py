@@ -119,6 +119,14 @@ def test_tikh_value(dataset,design_matrix,regularization_matrix):
 #=======================================================================
 
 # ======================================================================
+def test_singular_normal_equations(dataset, design_matrix):
+    "Check that a singular normal-equations matrix (zero column, empty regularization operator) does not raise an error"
+    A = np.column_stack([design_matrix@dd_gauss(r,3,0.2), np.zeros(len(t))])
+    alpha = selregparam(dataset, A, cvxnnls, method='aic', regop=np.zeros((0,2)))
+    assert np.isfinite(alpha)
+# ======================================================================
+
+# ======================================================================
 def test_docstring():
     "Check that the docstring includes all variables and keywords."
     assert_docstring(selregparam)

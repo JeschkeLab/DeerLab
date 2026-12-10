@@ -4,7 +4,7 @@ import numpy as np
 from deerlab.model import Model, link, relate
 from deerlab.fit import fit
 from deerlab.dipolarmodel import ExperimentInfo,dipolarpenalty, dipolarmodel, ex_4pdeer, ex_3pdeer,ex_fwd5pdeer, ex_rev5pdeer, ex_sifter, ex_ridme, ex_dqc
-from deerlab import dd_gauss,dd_gauss2,bg_hom3d,bg_exp,UQResult
+from deerlab import dd_gauss,dd_gauss2,dd_gauss3,bg_hom3d,bg_exp,UQResult,whitegaussnoise
 from deerlab.utils import assert_docstring
 from pytest import fixture, raises 
 
@@ -430,6 +430,33 @@ def test_fit_Pnonparametric_normalization(V1path):
     result = fit(Vmodel,V1path,ftol=1e-5)
 
     assert np.isclose(np.trapezoid(result.P,r),1)
+# ======================================================================
+
+# ======================================================================
+def test_fit_parametric_not_regularized(V1path): 
+    "Check that reg='auto' regularizes non-parametric models, but not parametric models with several amplitudes"
+    Vmodel = dipolarmodel(t,r,Bmodel=bg_hom3d,npathways=1)
+    assert fit(Vmodel,V1path,ftol=1e-5).regparam > 0
+    for Pmodel in [dd_gauss2, dd_gauss3]:
+        Vmodel = dipolarmodel(t,r,Pmodel,bg_hom3d,npathways=1)
+        assert fit(Vmodel,V1path,ftol=1e-5).regparam == 0
+    # Regularization can still be requested explicitly
+    Vmodel = dipolarmodel(t,r,dd_gauss3,bg_hom3d,npathways=1)
+    assert fit(Vmodel,V1path,ftol=1e-5,reg=True).regparam > 0
+# ======================================================================
+
+# ======================================================================
+def test_fit_parametric_zero_amplitude_column(): 
+    "Check that a two-Gaussian fit does not fail when the design matrix of the amplitudes becomes singular (issue #534)"
+    tlong = np.arange(0.1, 5.8, step=0.012)
+    rlong = np.linspace(2, 6, 150)
+    experiment = ex_4pdeer(0.3, 6.0, pathways=[1])
+    r_fine = np.linspace(1.5, 6.5, 300)
+    P = np.interp(rlong, r_fine, dd_gauss2(r_fine, mean1=3.2, std1=0.25, mean2=4.2, std2=0.35, amp1=0.6, amp2=0.4))
+    V = dipolarmodel(tlong, rlong, experiment=experiment)(mod=0.35, reftime=0.3, conc=30, P=P)
+    V = V/np.max(V) + whitegaussnoise(tlong, 0.01, seed=3)
+    result = fit(dipolarmodel(tlong, rlong, Pmodel=dd_gauss2, experiment=experiment), V)
+    assert np.isfinite(result.cost)
 # ======================================================================
 
 # Fixtures
