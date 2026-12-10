@@ -1,5 +1,5 @@
 import numpy as np
-from deerlab.solvers import snlls
+from deerlab.solvers import snlls, SNLLSProblem
 from deerlab.fitresult import FitResult
 from deerlab.utils import formatted_table, parse_multidatasets
 from deerlab.bootstrap_analysis import bootstrap_analysis
@@ -9,6 +9,7 @@ from sys import stdout
 
 from deerlab.model import Model
 from copy import copy
+from types import SimpleNamespace
 #--------------------------------------------------------------------------
 
 def _outerOptimization(fitfcn,penalty_objects,sigma):
@@ -200,6 +201,7 @@ def _print_fitresults(fitresult,model):
                 # If parameter is scalar, report values and CIs
                 value = getattr(fitresult,param)
                 if getattr(fitresult,param+'Uncert').type == 'void':
+                    value = f'{value:.3f}' if abs(value)<1e3 and abs(value)>1e-3 else f'{value:.2e}'
                     ci = ''
                 else:
                     ci_lower,ci_upper = getattr(fitresult,param+'Uncert').ci(95)
@@ -381,7 +383,32 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
     noiselvl : ndarray
         Estimated or user-given noise standard deviations of the individual datasets.
     """
+    setup = _prepare_fit(model_, y, *constants, par0=par0, penalties=penalties, noiselvl=noiselvl, mask=mask,
+                         weights=weights, regparam=regparam, reg=reg, regparamrange=regparamrange, **kwargs)
+    return _run_fit(setup, bootstrap=bootstrap, bootcores=bootcores)
+#==============================================================================================
 
+#==============================================================================================
+def _sample_uq(penalties):
+    """
+    (Private function)
+
+    Uncertainty quantification needed by the solves of bootstrap samples and profile points, whose
+    uncertainty is not used: none, unless a penalty weight is selected by the ICC, which needs it.
+    """
+    return 'param' if any(penalty.selection=='icc' for penalty in penalties) else 'none'
+#==============================================================================================
+
+#==============================================================================================
+def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None, mask=None, weights=None,
+                 regparam='aic', reg='auto', regparamrange=None, **kwargs):
+    """
+    (Private function)
+
+    Set up the fit of a model to the dataset(s), see ``fit`` for the arguments. Returns a namespace
+    with the set-up, in particular ``fitfcn(y)``, which fits the dataset(s) ``y`` (including the
+    penalty-weight search) with the solve settings in ``solve_settings``.
+    """
     if not isinstance(model_,Model):
         raise TypeError('The input model must be a valid deerlab.Model object.')
     else:
@@ -463,38 +490,67 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
         penalties = []
         extrapenalties = lambda *_: None
 
-    # Prepare the separable non-linear least-squares solver
+    # Set up the separable non-linear least-squares problem once: the fit, the penalty-weight
+    # search, the bootstrap samples and the profile points are all solves of it. The set-up includes
+    # the decision whether to regularize (reg='auto'), which is thus made once, at the start values.
+    uq = kwargs.pop('uq', True)
     Amodel_fcn = lambda param: model._fcn(constants,param)
-    # Start values of the non-linear parameters (replaced by the fitted values for the bootstrap samples)
-    par0_fit = par0
+    problem = SNLLSProblem(y, Amodel_fcn, par0, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights,
+                           subsets=ysubsets, lin_frozen=linfrozen, nonlin_frozen=nonlinfrozen,
+                           regparam=regparam, reg=reg, regparamrange=regparamrange, noiselvl=noiselvl, **kwargs)
+    # Settings of the solves (changed for the bootstrap samples and the profile points)
+    solve_settings = {'uq': 'full' if uq else 'none', 'state': None}
     def fitfcn(y,penweights):
-        result = snlls(y, Amodel_fcn, par0_fit, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights,
-                                                subsets=ysubsets, lin_frozen=linfrozen, nonlin_frozen=nonlinfrozen,
-                                                regparam=regparam, reg=reg, regparamrange=regparamrange, noiselvl=noiselvl,
-                                                extrapenalty=extrapenalties(penweights), modeluq=True, **kwargs)
-        # Keep the penalty weights this fit was run with
+        result, state = problem.solve(y, extrapenalty=extrapenalties(penweights), **solve_settings)
+        # Keep the penalty weights this fit was run with, and the solver state at its solution
         result._penweights = penweights
+        result._state = state
         return result
 
-    # Prepare outer optimization of the penalty weights, if necessary
+    # Prepare outer optimization of the penalty weights, if necessary. All fits of the weight
+    # search start from the same start values: starting each from the solution at a previous
+    # weight is 2-7 times faster, but changes the selection functional by about as much as it
+    # varies near its minimum (the fits re-select the regularization parameter), which moves
+    # the selected weight.
     fitfcn = _outerOptimization(fitfcn,penalties,sigmas)
 
-    # Run the fitting algorithm 
+    return SimpleNamespace(model=model, y=y, ysplit=ysplit, noiselvl=noiselvl, penalties=penalties,
+                           fitfcn=fitfcn, solve_settings=solve_settings, layout=layout, param_idx=param_idx,
+                           nonlinfrozen=nonlinfrozen, normalization=normalization, normfactor_keys=normfactor_keys,
+                           verbose_given='verbose' in kwargs, state=None)
+#==============================================================================================
+
+#==============================================================================================
+def _run_fit(setup, bootstrap=0, bootcores=1):
+    """
+    (Private function)
+
+    Run a fit set up by ``_prepare_fit``, followed by a bootstrap analysis if ``bootstrap>0``, and
+    return its ``FitResult``. Stores the solver state at the solution in ``setup.state``.
+    """
+    model, y, ysplit, noiselvl = setup.model, setup.y, setup.ysplit, setup.noiselvl
+    penalties, fitfcn, solve_settings = setup.penalties, setup.fitfcn, setup.solve_settings
+    param_idx, normalization, normfactor_keys = setup.param_idx, setup.normalization, setup.normfactor_keys
+
+    # Run the fitting algorithm
     fitresults = fitfcn(y)
+    setup.state = fitresults._state
     # Penalty weights of the returned fit
     penweights = list(fitresults._penweights) if len(penalties)>0 else []
 
     # If requested, perform a bootstrap analysis
     if bootstrap>0:
         # Warm start: the resampled datasets are close to the original one, so start their fits
-        # at the fitted non-linear parameters, which takes fewer iterations
-        par0_fit = fitresults.nonlin
+        # from the solution of the original fit, which takes fewer iterations
+        solve_settings['state'] = fitresults._state
+        # Only the fitted parameters and models of the samples are used
+        solve_settings['uq'] = _sample_uq(penalties)
         def bootstrap_fcn(ysim):
             fit = fitfcn(np.concatenate(ysim))
             if not isinstance(fit.model,list): fit.model = [fit.model]
             return (fit.param,*fit.model)
         # Bootstrapped uncertainty quantification
-        if not ('verbose' in kwargs): # Only show boostrap progress bar when verbose is set in kwargs.
+        if not setup.verbose_given: # Only show boostrap progress bar when verbose is set in kwargs.
             bootstrap_verbose = True
         else:
             bootstrap_verbose = False
@@ -541,6 +597,10 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
                     FitResult_param_[f'{key}_scale'] = _scale(FitResult_param_[key]) # Normalization factor
                     FitResult_param_[key] = param.normalization(FitResult_param_[key]) # Normalized value
 
+                    if FitResult_paramuq_[f'{key}Uncert'].type=='void':
+                        # Without uncertainty quantification (uq=False)
+                        FitResult_paramuq_[f'{key}_scaleUncert'] = UQResult('void')
+                        continue
                     FitResult_paramuq_[f'{key}_scaleUncert'] = FitResult_paramuq_[f'{key}Uncert'].propagate(_scale,samples=bootstrap)
                     # The normalized value is x/scale, so its bounds are the parameter bounds divided by the scale
                     # (swapped if the scale is negative). Bounds may be given as scalars for the whole vector parameter.
@@ -559,7 +619,10 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
     # Add background if it is part of the model
     if hasattr(model,'Bmodel'):
         fitresult['bg'] = fitresult.evaluate(model.Bmodel,model.t)
-        fitresult['bgUncert'] = fitresult.propagate(model.Bmodel,model.t, samples=bootstrap)
+        if fitresult.paramUncert.type=='void':
+            fitresult['bgUncert'] = UQResult('void')
+        else:
+            fitresult['bgUncert'] = fitresult.propagate(model.Bmodel,model.t, samples=bootstrap)
 
     fitresult._summary = _print_fitresults(fitresult,model)
 

@@ -1,5 +1,6 @@
 import numpy as np
 from deerlab import dipolarkernel,dd_gauss,snlls,whitegaussnoise
+from deerlab.solvers import SNLLSProblem
 from deerlab.utils import skip_on, assert_docstring
 import pytest
 
@@ -293,4 +294,104 @@ def test_SNLLS_with_frozen_parameters_Nparam():
 def test_docstring():
     "Check that the docstring includes all variables and keywords."
     assert_docstring(snlls)
+# ======================================================================
+
+# ======================================================================
+def _assert_same_fit(fit1, fit2):
+    "Assert that two SNLLS fit results are identical"
+    for key in ['nonlin','lin','model','cost','regparam','residuals','noiselvl']:
+        assert np.array_equal(np.asarray(fit1[key]), np.asarray(fit2[key])), key
+    assert fit1.paramUncert.type==fit2.paramUncert.type
+    if fit1.paramUncert.type!='void':
+        assert np.array_equal(fit1.paramUncert.covmat, fit2.paramUncert.covmat)
+# ======================================================================
+
+# ======================================================================
+def test_SNLLSProblem_solve_matches_snlls(mock_data,mock_Amodel):
+    "Check that solving a set-up problem gives the same result as snlls"
+    fit = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
+    result, state = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl).solve()
+    _assert_same_fit(result, fit)
+    assert np.array_equal(state.nonlin, fit.nonlin) and np.array_equal(state.lin, fit.lin)
+    assert state.regparam==fit.regparam
+# ======================================================================
+
+# ======================================================================
+def test_SNLLSProblem_repeated_solves(mock_data,mock_Amodel):
+    "Check that repeated solves of the same problem do not affect each other"
+    problem = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
+    result1, _ = problem.solve()
+    problem.solve(mock_data[::-1].copy())
+    result2, _ = problem.solve()
+    _assert_same_fit(result1, result2)
+# ======================================================================
+
+# ======================================================================
+def test_SNLLSProblem_new_data(mock_data,mock_Amodel):
+    "Check that a set-up problem fits new data like snlls, including the noise level estimate"
+    ynew = mock_data + whitegaussnoise(t,0.01,seed=2)
+    fit = snlls(ynew,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
+    result, _ = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl).solve(ynew)
+    _assert_same_fit(result, fit)
+# ======================================================================
+
+# ======================================================================
+def test_SNLLSProblem_state_warm_start(mock_data,mock_Amodel):
+    "Check that a solve started from a state starts at its non-linear parameters"
+    problem = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
+    _, state = problem.solve(uq='none')
+    ynew = mock_data + whitegaussnoise(t,0.01,seed=2)
+    result, _ = problem.solve(ynew, state=state)
+    fit = snlls(ynew,mock_Amodel,state.nonlin,lb,ub,lbl,ubl)
+    _assert_same_fit(result, fit)
+# ======================================================================
+
+# ======================================================================
+def test_SNLLSProblem_frozen_and_penalty_per_solve(mock_data,mock_Amodel):
+    "Check that frozen non-linear parameters and penalties can be set per solve"
+    problem = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
+    frozen = np.array([0.25])
+    result, _ = problem.solve(nonlin_frozen=frozen)
+    _assert_same_fit(result, snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,nonlin_frozen=frozen))
+    penalty = lambda pnonlin, plin: 1e-3*np.diff(plin)
+    result, _ = problem.solve(extrapenalty=penalty)
+    _assert_same_fit(result, snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,extrapenalty=penalty))
+    # The set-up is unchanged
+    result, _ = problem.solve()
+    _assert_same_fit(result, snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl))
+# ======================================================================
+
+# ======================================================================
+def test_SNLLSProblem_uq_levels(mock_data,mock_Amodel):
+    "Check the uncertainty quantification levels of a solve"
+    problem = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
+    result, _ = problem.solve(uq='none')
+    assert result.paramUncert.type=='void' and result.modelUncert.type=='void'
+    result, _ = problem.solve(uq='param')
+    assert result.paramUncert.type=='moment' and result.modelUncert.type=='void'
+    result, _ = problem.solve(uq='full')
+    assert result.paramUncert.type=='moment' and result.modelUncert.type=='moment'
+    with pytest.raises(ValueError):
+        problem.solve(uq=True)
+# ======================================================================
+
+# ======================================================================
+def test_SNLLSProblem_complex(complex_mock_data,complex_mock_Amodel):
+    "Check that a set-up complex-valued problem gives the same result as snlls"
+    fit = snlls(complex_mock_data,complex_mock_Amodel,comp_par0,comp_lb,comp_ub)
+    result, _ = SNLLSProblem(complex_mock_data,complex_mock_Amodel,comp_par0,comp_lb,comp_ub).solve(complex_mock_data.copy())
+    _assert_same_fit(result, fit)
+# ======================================================================
+
+# ======================================================================
+def test_SNLLSProblem_wrong_data(mock_data,mock_Amodel,complex_mock_data,complex_mock_Amodel):
+    "Check that data with a different layout than the set-up is rejected"
+    problem = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
+    with pytest.raises(RuntimeError):
+        problem.solve(mock_data[:-1])
+    with pytest.raises(TypeError):
+        problem.solve(mock_data+0j)
+    problem = SNLLSProblem(complex_mock_data,complex_mock_Amodel,comp_par0,comp_lb,comp_ub)
+    with pytest.raises(TypeError):
+        problem.solve(complex_mock_data.real)
 # ======================================================================

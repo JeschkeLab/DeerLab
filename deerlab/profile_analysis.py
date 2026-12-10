@@ -2,11 +2,10 @@
 
 import numpy as np
 from scipy.stats import chi2 
-from deerlab import fit
+from deerlab.fit import _prepare_fit, _run_fit, _sample_uq
 from deerlab import noiselevel,UQResult
 from deerlab.utils import _ProgressParallel
 import warnings 
-from tqdm import tqdm
 from joblib import delayed
 from deerlab.blasthreads import limit_blas_threads, parallel_worker
 
@@ -64,16 +63,25 @@ def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, n
     profuq : dict of :ref:`UQResult`
         Dictionary containing the profile uncertainty quantification for each profiled non-linear model parameter. 
         The respective parameter's results can be accessed via the model parameter name. 
+
+    Notes
+    -----
+    The fits along each profile start from the grid point closest to the fitted value and walk
+    outwards, each fit starting from the solution of the previous grid point. This follows the
+    valley of the objective function and takes fewer iterations than starting each fit anew.
     """
 
     if noiselvl is None: 
         noiselvl = noiselevel(y)
 
-    # Optimize the whole model to fit the data
+    # Set up the fit once: the full fit and the fits along the profiles are all solves of the same problem
     if verbose:
         print(f'Profile analysis routine started.')
         print(f'Performing full model fit...')
-    fitresult = fit(model, y, *args, **kargs)
+    bootstrap = kargs.pop('bootstrap',0)
+    bootcores = kargs.pop('bootcores',1)
+    setup = _prepare_fit(model, y, *args, **kargs)
+    fitresult = _run_fit(setup, bootstrap=bootstrap, bootcores=bootcores)
 
     # Prepare the statistical threshold function
     threshold_inputs = {'Npoints': len(fitresult.residuals), 'cost': fitresult.cost}
@@ -83,71 +91,75 @@ def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, n
     elif not isinstance(parameters,list):
         parameters = [parameters]
 
-    # Warm start: start the fits along the profiles at the fitted values of the free non-linear
-    # parameters, which takes fewer iterations. The original start values are restored at the end.
-    par0_original = {}
-    if 'par0' not in kargs:
-        for name in model._order():
-            param = model._params[name]
-            if not param.linear and not np.all(param.frozen):
-                par0_original[name] = param.par0
-                param.par0 = getattr(fitresult,name)
-    try:
-        uqresults = _profile_parameters(model, y, args, kargs, parameters, fitresult, threshold_inputs, noiselvl, samples, grids, verbose, cores)
-    finally:
-        for name,value in par0_original.items():
-            getattr(model,name).par0 = value
-    return uqresults
-#===============================================================================
-
-def _profile_parameters(model, y, args, kargs, parameters, fitresult, threshold_inputs, noiselvl, samples, grids, verbose, cores):
-    "Profile each of the requested parameters (see ``profile_analysis``)"
-
-    # Loop over all parameters in the model
-    uqresults = {}
+    # Grids of the profiled parameters
+    profile_grids = {}
     for parameter in parameters:
 
         if np.any(getattr(model,parameter).linear):
             if verbose:
                 print(f"Skipping linear parameter '{parameter}'.")
-            uqresults[parameter] = None
             continue 
 
         if getattr(model, parameter).frozen:
             if verbose:
                 print(f"Skipping frozen parameter '{parameter}'.")
-            uqresults[parameter] = None
             continue
 
         # Construct the values of the model parameter to profile
         if grids is None: 
             start = np.maximum(getattr(model, parameter).lb, getattr(fitresult,parameter)-10*getattr(fitresult,f'{parameter}Uncert').std)
             stop  = np.minimum(getattr(model, parameter).ub, getattr(fitresult,parameter)+10*getattr(fitresult,f'{parameter}Uncert').std)
-            grid = np.linspace(start,stop,samples)
+            profile_grids[parameter] = np.linspace(start,stop,samples)
         else:
-            grid = grids[parameter]
+            profile_grids[parameter] = grids[parameter]
 
-        if verbose:
-            tqdm.write(f"Profiling model parameter '{parameter}':",end='')
+    # Each profile is computed along two chains of grid points, walking up and down from the point
+    # closest to the fitted value. The chains are independent, such that they can run in parallel
+    # and the result does not depend on the number of cores.
+    chains = []
+    for parameter,grid in profile_grids.items():
+        closest = np.argmin(np.abs(np.squeeze(grid) - getattr(fitresult,parameter)))
+        chains.append((parameter, np.arange(closest,len(grid))))
+        if closest>0:
+            chains.append((parameter, np.arange(closest-1,-1,-1)))
 
-        # Calculate the profile objective function for the parameter
-        def profile_sample(value):
-            # Freeze the model parameter at current value
-            getattr(model, parameter).freeze(value)
+    # Only the costs of the fits along the profiles are used
+    uq = _sample_uq(setup.penalties)
 
-            # Optimize the rest
+    def profile_chain(parameter, indices):
+        "Profile objective function at the grid points of a chain, starting from the solution of the full fit"
+        grid = profile_grids[parameter]
+        nonlin_frozen = setup.nonlinfrozen.copy()
+        state = setup.state
+        costs = []
+        for index in indices:
+            # Freeze the profiled parameter at the grid value and optimize the rest
+            nonlin_frozen[setup.layout[parameter]] = grid[index]
+            setup.solve_settings.update(state=state, nonlin_frozen=nonlin_frozen, uq=uq)
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                fitresult_ = fit(model, y, *args, **kargs)
-            cost = fitresult_.cost
-            # Unfreeze the parameter
-            getattr(model, parameter).unfreeze()
-            return cost
-        
-        profile = _ProgressParallel(n_jobs=cores,total=len(grid),use_tqdm=verbose)(delayed(parallel_worker(profile_sample,cores))(value) for value in grid)
+                fitresult_ = setup.fitfcn(setup.y)
+            state = fitresult_._state
+            costs.append(fitresult_.cost)
+        return costs
 
-        profile = {'x':np.squeeze(grid),'y':profile}
+    if verbose and len(profile_grids)>0:
+        print(f"Profiling model parameters: {', '.join(profile_grids)}")
+    costs = _ProgressParallel(n_jobs=cores,total=len(chains),use_tqdm=verbose)(delayed(parallel_worker(profile_chain,cores))(*chain) for chain in chains)
+
+    # Assemble the profiles
+    profiles = {parameter: np.zeros(len(grid)) for parameter,grid in profile_grids.items()}
+    for (parameter,indices),chain_costs in zip(chains,costs):
+        profiles[parameter][indices] = chain_costs
+
+    uqresults = {}
+    for parameter in parameters:
+        if parameter not in profile_grids:
+            uqresults[parameter] = None
+            continue
+        profile = {'x':np.squeeze(profile_grids[parameter]),'y':list(profiles[parameter])}
         uqresults[parameter] = UQResult('profile', data=getattr(fitresult,parameter), profiles=profile, threshold_inputs=threshold_inputs, noiselvl=noiselvl)
         uqresults[parameter].profile = uqresults[parameter].profile[0]
-        
+
     return uqresults
+#===============================================================================

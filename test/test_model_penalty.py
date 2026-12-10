@@ -118,3 +118,14 @@ def test_fit_with_multiple_penalties_each_applied(model, mock_data):
         result = fit(model,mock_data,x,penalties=penalties)
         assert abs(result.mean-2.5)<0.01
 # ======================================================================
+
+# ======================================================================
+def test_fit_bootstrap_with_icc_penalty(penalty_fcn, model, mock_data):
+    "Check bootstrapping with a penalty weight selected by the ICC, which needs the uncertainty of each sample fit"
+    penaltyobj = Penalty(penalty_fcn,'icc')
+    penaltyobj.weight.set(lb=1e-6,ub=1e1)
+    np.random.seed(1)
+    result = fit(model,mock_data,x,penalties=penaltyobj,bootstrap=3)
+    assert result.paramUncert.type=='bootstrap'
+    assert ovl(result.model,mock_data)>0.975
+# ======================================================================

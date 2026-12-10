@@ -432,6 +432,20 @@ def test_fit_Pnonparametric_normalization(V1path):
     assert np.isclose(np.trapezoid(result.P,r),1)
 # ======================================================================
 
+# ======================================================================
+def test_fit_without_uq(V1path):
+    "Check that a fit without uncertainty quantification returns the same values and void uncertainties"
+
+    Vmodel = dipolarmodel(t,r,Bmodel=bg_hom3d,npathways=1)
+    result = fit(Vmodel,V1path,ftol=1e-5)
+    result_nouq = fit(Vmodel,V1path,ftol=1e-5,uq=False)
+
+    assert np.array_equal(result_nouq.param,result.param) and np.array_equal(result_nouq.P,result.P)
+    for uq in ['modUncert','PUncert','P_scaleUncert','bgUncert','modelUncert','paramUncert']:
+        assert getattr(result_nouq,uq).type=='void'
+    assert 'Model parameters' in str(result_nouq)
+# ======================================================================
+
 # Fixtures
 # ----------------------------------------------------------------------
 tdeer = np.linspace(-0.5,5,300)
