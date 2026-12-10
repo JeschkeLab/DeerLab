@@ -302,6 +302,28 @@ def test_SNLLS_no_regularization_with_empty_operator():
 # ======================================================================
 
 # ======================================================================
+@pytest.mark.parametrize('reg',['auto',True])
+def test_SNLLS_linear_no_regularization_with_empty_operator(reg):
+    "Check that a linear problem with fewer than three ill-conditioned linear parameters is fitted without regularization"
+    x = np.linspace(2,6,100)
+    A = np.array([dd_gauss(x,3.6,0.4), dd_gauss(x,3.65,0.4)]).T
+    y = A@np.array([0.5,0.5]) + whitegaussnoise(x,0.01,seed=1)
+    assert np.linalg.cond(A) > 10
+    fit = snlls(y,A,lbl=[0,0],reg=reg,uq=False)
+    assert fit.regparam == 0 and np.allclose(fit.model,y,atol=0.05)
+# ======================================================================
+
+# ======================================================================
+def test_SNLLS_linear_singular():
+    "Check that an unconstrained linear problem with a zero column of the design matrix is solved"
+    x = np.linspace(2,6,100)
+    A = np.column_stack([dd_gauss(x,3.6,0.4), np.zeros_like(x)])
+    y = 0.5*A[:,0] + whitegaussnoise(x,0.01,seed=1)
+    fit = snlls(y,A,reg=False,uq=False)
+    assert np.all(np.isfinite(fit.lin)) and np.allclose(fit.model,y,atol=0.05)
+# ======================================================================
+
+# ======================================================================
 def test_docstring():
     "Check that the docstring includes all variables and keywords."
     assert_docstring(snlls)

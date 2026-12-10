@@ -440,9 +440,13 @@ def test_fit_parametric_not_regularized(V1path):
     for Pmodel in [dd_gauss2, dd_gauss3]:
         Vmodel = dipolarmodel(t,r,Pmodel,bg_hom3d,npathways=1)
         assert fit(Vmodel,V1path,ftol=1e-5).regparam == 0
-    # Regularization can still be requested explicitly
-    Vmodel = dipolarmodel(t,r,dd_gauss3,bg_hom3d,npathways=1)
+    # The three-Gaussian fit recovers the distribution
+    result = fit(Vmodel,V1path,ftol=1e-5)
+    P = result.evaluate(dd_gauss3,r)
+    assert ovl(P/np.trapezoid(P,r),dd_gauss(r,3,0.2)) > 0.95
+    # Regularization can still be requested explicitly, or with a value of the regularization parameter
     assert fit(Vmodel,V1path,ftol=1e-5,reg=True).regparam > 0
+    assert fit(Vmodel,V1path,ftol=1e-5,regparam=0.5).regparam == 0.5
 # ======================================================================
 
 # ======================================================================

@@ -119,11 +119,17 @@ def test_tikh_value(dataset,design_matrix,regularization_matrix):
 #=======================================================================
 
 # ======================================================================
-def test_singular_normal_equations(dataset, design_matrix):
-    "Check that a singular normal-equations matrix (zero column, empty regularization operator) does not raise an error"
-    A = np.column_stack([design_matrix@dd_gauss(r,3,0.2), np.zeros(len(t))])
-    alpha = selregparam(dataset, A, cvxnnls, method='aic', regop=np.zeros((0,2)))
-    assert np.isfinite(alpha)
+@pytest.mark.parametrize('scale',[0,1e-160])
+def test_singular_normal_equations(dataset, design_matrix, scale):
+    "Check that a (numerically) singular normal-equations matrix does not raise an error or give a spurious result"
+    # Two (near-)zero columns: the normal-equations matrix is singular for any regularization parameter,
+    # as the second-difference operator of three parameters does not penalize them
+    A = np.column_stack([design_matrix@dd_gauss(r,3,0.2), scale*design_matrix@dd_gauss(r,4,0.2), np.zeros(len(t))])
+    y = A[:,0] + whitegaussnoise(t,0.01,seed=1)
+    L = regoperator(np.arange(3),2)
+    alpha = selregparam(y, A, cvxnnls, method='aic', regop=L)
+    alpha_zero = selregparam(y, A*[1,0,0], cvxnnls, method='aic', regop=L)
+    assert np.isfinite(alpha) and np.isclose(alpha, alpha_zero, rtol=1e-3)
 # ======================================================================
 
 # ======================================================================
