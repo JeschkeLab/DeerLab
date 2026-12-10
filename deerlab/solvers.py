@@ -1,7 +1,9 @@
 # solvers.py - Collection of least-squares solvers
 
 # External dependencies
+import warnings
 import numpy as np
+import scipy.linalg
 from scipy.optimize import least_squares, lsq_linear
 # DeerLab dependencies
 import deerlab as dl
@@ -115,6 +117,29 @@ def _lsqcomponents(V, K, L=None, alpha=0, weights=None):
 
 
 # ===========================================================================================
+def _is_singular(M):
+    """
+    Whether the square matrix M is numerically singular: its reciprocal condition number, estimated
+    from its LU factorization (LAPACK gecon), is below the machine precision.
+    """
+    with warnings.catch_warnings():
+        # Exactly singular matrices are reported as such below
+        warnings.simplefilter('ignore', scipy.linalg.LinAlgWarning)
+        lu, _ = scipy.linalg.lu_factor(M)
+    gecon, = scipy.linalg.lapack.get_lapack_funcs(('gecon',), (lu,))
+    rcond, _ = gecon(lu, np.linalg.norm(M, 1), norm='1')
+    return not rcond >= np.finfo(float).eps
+# ===========================================================================================
+
+# ===========================================================================================
+def _solve(M, b):
+    "Solve M x = b, with the least-squares solution if M is numerically singular"
+    if _is_singular(M):
+        return np.linalg.lstsq(M, b, rcond=None)[0]
+    return np.linalg.solve(M, b)
+# ===========================================================================================
+
+# ===========================================================================================
 def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
     """
     Preparation of linear least-squares 
@@ -144,13 +169,16 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
     if L is None and includeRegularization: 
         d = np.minimum(2,len(axis))
         L = dl.regoperator(axis,d)
+    # An operator without rows (e.g. the default one for fewer than three linear parameters) penalizes nothing
+    if includeRegularization and np.shape(L)[0]==0:
+        includeRegularization, L = False, None
 
 
     # Prepare the linear solver
     # ----------------------------------------------------------
     if not linearConstrained:
         # Unconstrained linear LSQ
-        linSolver = np.linalg.solve
+        linSolver = _solve
         parseResult = lambda result: result
 
     elif linearConstrained and not nonNegativeOnly:
@@ -316,11 +344,12 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     reg : boolean or string, optional
         Determines the use of regularization on the solution of the linear problem.
         
-        * ``'auto'`` - Automatic decision based con the condition number of the non-linear model ``Amodel``.
+        * ``'auto'`` - Automatic decision based on the condition number of the non-linear model ``Amodel``.
         * ``True`` - Forces regularization regardless of the condition number
         * ``False`` - Disables regularization regardless of the condition number
         
-        The default is ``'auto'``.
+        The default is ``'auto'``. A regularization operator without rows (e.g. the default one for fewer
+        than three linear parameters) penalizes nothing, so there is then no regularization.
 
     regparam : string or float scalar, optional
         Method for the automatic selection of the optimal regularization parameter:

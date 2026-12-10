@@ -10,9 +10,11 @@ import deerlab as dl
 import deerlab.dipolarkernel
 from deerlab.utils import ovl
 
-# Ground-truth bimodal distance distribution shared by all benchmarks
+# Ground-truth bimodal distance distribution used by most benchmarks
 r_true = np.linspace(1.5, 6.5, 300)  # nm
 P_true = dl.dd_gauss2(r_true, mean1=3.2, std1=0.25, mean2=4.2, std2=0.35, amp1=0.6, amp2=0.4)
+# Ground-truth unimodal distance distribution, for fits with a single-Gaussian model
+P_true_unimodal = dl.dd_gauss(r_true, mean=3.5, std=0.3)
 
 # Low enough that the two Gaussians 1 nm apart are resolvable at mod≈0.35; at 0.05
 # Tikhonov blurs them together and no fit reaches the overlap thresholds below.
@@ -40,15 +42,15 @@ def run_cold(benchmark, func, rounds=5, warmup_rounds=1):
     return benchmark.pedantic(func, setup=clear_caches, rounds=rounds, iterations=1, warmup_rounds=warmup_rounds)
 
 
-def overlap(r, P):
+def overlap(r, P, Ptrue=P_true):
     "Overlap index between a fitted distribution and the ground truth"
-    return ovl(P/np.trapezoid(P, r), np.interp(r, r_true, P_true))
+    return ovl(P/np.trapezoid(P, r), np.interp(r, r_true, Ptrue))
 
 
-def _simulate(t, r, experiment, spins=2,**params):
+def _simulate(t, r, experiment, spins=2, Ptrue=P_true, **params):
     "Simulate a noisy signal with the non-parametric dipolar model of the given experiment"
     model = dl.dipolarmodel(t, r,spins=spins, experiment=experiment)
-    P = np.interp(r, r_true, P_true)
+    P = np.interp(r, r_true, Ptrue)
     V = model(**params, P=P)
     V = V/np.max(V)
     return V + dl.whitegaussnoise(t, noiselvl, seed=seed)
@@ -99,6 +101,16 @@ def data_4pdeer_long():
     r = np.linspace(2, 6, 150)  # nm
     experiment = dl.ex_4pdeer(tau1, tau2, pathways=[1])
     V = _simulate(t, r, experiment, mod=0.35, reftime=tau1, conc=30)
+    return dict(t=t, r=r, V=V, tau1=tau1, tau2=tau2)
+
+@pytest.fixture(scope='session')
+def data_4pdeer_long_unimodal():
+    "Single-pathway 4-pulse DEER dataset with a long evolution time and a unimodal distance distribution"
+    tau1, tau2 = 0.3, 6.0  # μs
+    t = np.arange(0.1, 5.8, step=0.012)  # μs
+    r = np.linspace(2, 6, 150)  # nm
+    experiment = dl.ex_4pdeer(tau1, tau2, pathways=[1])
+    V = _simulate(t, r, experiment, Ptrue=P_true_unimodal, mod=0.35, reftime=tau1, conc=30)
     return dict(t=t, r=r, V=V, tau1=tau1, tau2=tau2)
 
 @pytest.fixture(scope='session')

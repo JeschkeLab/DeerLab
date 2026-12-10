@@ -290,6 +290,40 @@ def test_SNLLS_with_frozen_parameters_Nparam():
 # ======================================================================
 
 # ======================================================================
+def test_SNLLS_no_regularization_with_empty_operator():
+    "Check that an ill-conditioned problem with fewer than three linear parameters is not regularized (the operator has no rows)"
+    x = np.linspace(2,6,100)
+    Amodel = lambda p: np.array([dd_gauss(x,p[0],0.4), dd_gauss(x,p[1],0.4)]).T
+    y = Amodel([3.6,3.65])@np.array([0.5,0.5]) + whitegaussnoise(x,0.01,seed=1)
+    # The decision to regularize is made at the start values
+    assert np.linalg.cond(Amodel([3.58,3.63])) > 10
+    fit = snlls(y,Amodel,[3.58,3.63],lb=[2,2],ub=[6,6],lbl=[0,0],uq=False)
+    assert fit.regparam == 0
+# ======================================================================
+
+# ======================================================================
+@pytest.mark.parametrize('reg',['auto',True])
+def test_SNLLS_linear_no_regularization_with_empty_operator(reg):
+    "Check that a linear problem with fewer than three ill-conditioned linear parameters is fitted without regularization"
+    x = np.linspace(2,6,100)
+    A = np.array([dd_gauss(x,3.6,0.4), dd_gauss(x,3.65,0.4)]).T
+    y = A@np.array([0.5,0.5]) + whitegaussnoise(x,0.01,seed=1)
+    assert np.linalg.cond(A) > 10
+    fit = snlls(y,A,lbl=[0,0],reg=reg,uq=False)
+    assert fit.regparam == 0 and np.allclose(fit.model,y,atol=0.05)
+# ======================================================================
+
+# ======================================================================
+def test_SNLLS_linear_singular():
+    "Check that an unconstrained linear problem with a zero column of the design matrix is solved"
+    x = np.linspace(2,6,100)
+    A = np.column_stack([dd_gauss(x,3.6,0.4), np.zeros_like(x)])
+    y = 0.5*A[:,0] + whitegaussnoise(x,0.01,seed=1)
+    fit = snlls(y,A,reg=False,uq=False)
+    assert np.all(np.isfinite(fit.lin)) and np.allclose(fit.model,y,atol=0.05)
+# ======================================================================
+
+# ======================================================================
 def test_docstring():
     "Check that the docstring includes all variables and keywords."
     assert_docstring(snlls)

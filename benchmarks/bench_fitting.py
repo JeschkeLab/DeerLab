@@ -1,10 +1,10 @@
 """
-Benchmarks of routine non-parametric fits of two-spin dipolar signals.
+Benchmarks of routine non-parametric and parametric fits of two-spin dipolar signals.
 """
 import numpy as np
 import pytest
 import deerlab as dl
-from conftest import run_cold, overlap
+from conftest import run_cold, overlap, P_true_unimodal
 
 
 def phased_dipolarmodel(t, r, experiment):
@@ -106,7 +106,23 @@ def test_4pdeer_single_pathway_long(benchmark, data_4pdeer_long):
 # ======================================================================
 
 @pytest.mark.benchmark(group='fit')
-def test_4pdeer_single_pathway_long_parametric(benchmark, data_4pdeer_long):
+def test_4pdeer_single_pathway_long_dd_gauss(benchmark, data_4pdeer_long_unimodal):
+    "4-pulse DEER, single pathway, parametric single-Gaussian distribution, long evolution time"
+    d = data_4pdeer_long_unimodal
+
+    def analysis():
+        experiment = dl.ex_4pdeer(d['tau1'], d['tau2'], pathways=[1])
+        Vmodel = dl.dipolarmodel(d['t'], d['r'], Pmodel=dl.dd_gauss, experiment=experiment)
+        return dl.fit(Vmodel, d['V'])
+
+    results = run_cold(benchmark, analysis)
+
+    # A parametric fit has no results.P: evaluate the fitted distribution model instead
+    assert overlap(d['r'], results.evaluate(dl.dd_gauss, d['r']), Ptrue=P_true_unimodal) > 0.9
+# ======================================================================
+
+@pytest.mark.benchmark(group='fit')
+def test_4pdeer_single_pathway_long_dd_gauss2(benchmark, data_4pdeer_long):
     "4-pulse DEER, single pathway, parametric two-Gaussian distribution, long evolution time"
     d = data_4pdeer_long
 
