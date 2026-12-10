@@ -3,6 +3,7 @@
 # External dependencies
 from dataclasses import dataclass
 import numpy as np
+import scipy.linalg
 from scipy.optimize import least_squares, lsq_linear
 # DeerLab dependencies
 import deerlab as dl
@@ -234,6 +235,16 @@ def _penalty_augmentation(alpha,L,P,type):
         return resreg
     if type=='Jacobian':
         return Jreg
+# ===========================================================================================
+
+# ===========================================================================================
+def _solve_spd(M, B):
+    "Solve M X = B for a symmetric positive (semi)definite matrix M"
+    try:
+        return scipy.linalg.cho_solve(scipy.linalg.cho_factor(M), B)
+    except np.linalg.LinAlgError:
+        # Numerically singular: least-squares solution
+        return np.linalg.lstsq(M, B, rcond=None)[0]
 # ===========================================================================================
 
 # ===========================================================================================
@@ -537,6 +548,15 @@ class SNLLSProblem:
         Function taking an array of non-linear parameters and
         returning a matrix array or a list thereof.
 
+    jacobian : string, optional
+        Jacobian of the residuals used to optimize the non-linear parameters:
+
+        * ``'2-point'`` - Finite differences of the residuals, each of which solves the linear problem (default).
+        * ``'varpro'`` - Exact variable-projection Jacobian (Golub and Pereyra), from finite differences of
+          the model alone. Much cheaper, but for models whose linear parameters switch components on and off
+          (e.g. amplitudes of parametric distributions), a component switched off (amplitude at its bound)
+          has exactly zero derivatives and cannot be recovered. Finite differences are used with ``extrapenalty``.
+
     Other parameters are those of :func:`snlls`, except ``uq`` and ``modeluq``, which are set per solve.
     """
 
@@ -544,7 +564,8 @@ class SNLLSProblem:
     def __init__(self, y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver='cvx', reg='auto',
                  weights=None, verbose=0, regparam='aic', regparamrange=None, multistart=1, regop=None,
                  alphareopt=1e-3, extrapenalty=None, subsets=None, ftol=1e-8, xtol=1e-8, max_nfev=1e8,
-                 lin_tol=1e-15, lin_maxiter=1e4, noiselvl=None, lin_frozen=None, mask=None, nonlin_frozen=None):
+                 lin_tol=1e-15, lin_maxiter=1e4, noiselvl=None, lin_frozen=None, mask=None, nonlin_frozen=None,
+                 jacobian='2-point'):
 
         if verbose>0:
             print(f'{timestamp()} Preparing the SNLLS analysis...')
@@ -622,6 +643,9 @@ class SNLLSProblem:
         self._regparam, self._regparamrange, self._alphareopt = regparam, regparamrange, alphareopt
         self._multistart, self._ftol, self._xtol, self._max_nfev = multistart, ftol, xtol, max_nfev
         self._verbose = verbose
+        if jacobian not in ('2-point','varpro'):
+            raise ValueError("The keyword argument 'jacobian' must be '2-point' or 'varpro'.")
+        self._jacobian = jacobian
 
         if verbose>0:
             print(f'{timestamp()} Preparations completed.')
@@ -762,6 +786,7 @@ class SNLLSProblem:
         alpha = None
         xfit = np.zeros(Nlin)
         A_prev = None
+        p_last = None
 
 
         def linear_problem(y,A,optimize_alpha,alpha):
@@ -843,13 +868,12 @@ class SNLLSProblem:
             non-linear least-squares solver.
             """
 
-            nonlocal par_prev, check, regparam_prev, xfit, alpha, alpha_stats, A_prev
-
-
+            nonlocal par_prev, check, regparam_prev, xfit, alpha, alpha_stats, A_prev, p_last
 
             # Non-linear model evaluation
             A = Amodel(p)
             A_prev = A
+            p_last = None if p is None else np.array(p,dtype=float)
 
             # Check whether optimization of the regularization parameter is needed
             if includeRegularization :
@@ -905,6 +929,69 @@ class SNLLSProblem:
             return res
         #===========================================================================
 
+        def JacobianFcn(p):
+        #===========================================================================
+            """
+            Variable-projection Jacobian
+            ----------------------------
+            Jacobian of the residual vector r(p) = At(p) x(p) - yt, with the augmented design matrix
+            At = [W A; alpha L] and data yt = [W y; 0], where the linear parameters x(p) solve the
+            linear problem. For the free linear parameters F (not frozen and not at a bound), x_F(p)
+            is the least-squares solution with At_F, and the derivative of the residual with respect to
+            the non-linear parameter p_j is (Golub and Pereyra [1], their Eq. 4.1):
+
+                dr/dp_j = P (dAt/dp_j) x - At_F (At_F^T At_F)^-1 (dAt_F/dp_j)^T r
+
+            with P = I - At_F (At_F^T At_F)^-1 At_F^T the projection onto the complement of the range of
+            At_F, and dAt/dp_j = [W dA/dp_j; 0]. The first term (Kaufman's approximation) accounts for
+            the change of x(p) to first order, the second for its dependence on the residual. Both are
+            exact: this is the Jacobian of r(p), at fixed regularization parameter.
+
+            The derivatives of A are computed by finite differences of the model alone, so no linear
+            problem is solved.
+
+            [1] G. Golub, V. Pereyra, SIAM J. Numer. Anal. 10 (1973) 413-432. The differentiation of
+                pseudo-inverses and nonlinear least squares problems whose variables separate.
+            """
+            # Linear parameters, design matrix and residual at p
+            if p_last is None or not np.array_equal(p,p_last):
+                ResidualsFcn(p)
+            A, x = A_prev, xfit
+            res = (weights*(A@x - y))[mask]
+            if Nlin_notfrozen==0:
+                # All linear parameters frozen: r(p) = W(A(p)x - y) with constant x
+                return Jacobian(lambda p_: (weights*(Amodel(p_)@x))[mask], p, lb_red, ub_red, f0=(weights*(A@x))[mask])
+
+            # Free linear parameters: not frozen and not at a bound (an interior-point NNLS solution
+            # leaves the active parameters at ~1e-12 of the largest one)
+            xred = x[~lin_frozen]
+            tol = 1e-8*np.max(np.abs(xred)) if np.any(xred!=0) else 0
+            free = (xred > lbl[~lin_frozen] + tol) & (xred < ubl[~lin_frozen] - tol)
+            nfree = np.sum(free)
+            WA = lambda A_: (weights[:,np.newaxis]*A_)[mask]
+            Aw = WA(A[:,~lin_frozen])[:,free]
+
+            # Derivatives of W A(p) x and of (W A_F(p))^T r, at fixed x and r, from the same model evaluations
+            def products(p_):
+                WAp = WA(Amodel(p_))
+                return np.concatenate((WAp@x, WAp[:,~lin_frozen][:,free].T@res))
+            dproducts = Jacobian(products, p, lb_red, ub_red, f0=np.concatenate(((weights*(A@x))[mask], Aw.T@res)))
+            D, V = dproducts[:-nfree or None], dproducts[len(dproducts)-nfree:]
+
+            # Normal-equations matrix of the free linear parameters
+            AtA = Aw.T@Aw
+            if includeRegularization:
+                LF = L[:,free]
+                AtA = AtA + alpha**2*LF.T@LF
+            # Both terms are At_F times the solution of an n_F-by-n_F system: At_F (C1 - C2) with
+            # C1 = (At_F^T At_F)^-1 At_F^T [D; 0] and C2 = (At_F^T At_F)^-1 V
+            C = _solve_spd(AtA, Aw.T@D + V)
+            J = D - Aw@C
+            if includeRegularization:
+                J = np.concatenate((J, -alpha*LF@C))
+            return J
+        #===========================================================================
+
         alpha_stats = {'alphas_evaled':[],'functional':[],'residuals':[],'penalties':[]}
 
         # -------------------------------------------------------------------
@@ -946,6 +1033,10 @@ class SNLLSProblem:
                 raise TypeError('Multistart optimization cannot be used with unconstrained non-linear parameters.')
             multiStartPar0 = multistarts(self._multistart, par0_red, lb_red, ub_red)
 
+            # Jacobian of the residuals. The variable-projection one requires x(p) to minimize the residuals,
+            # which is not the case with custom penalties: finite differences of the residuals are used instead
+            jacobian = JacobianFcn if self._jacobian=='varpro' and not includeExtrapenalty else '2-point'
+
             # Pre-allocate containers for multi-start run
             fvals, nonlinfits, linfits, sols = [],[],[],[]
 
@@ -953,7 +1044,7 @@ class SNLLSProblem:
             for par0 in multiStartPar0:
 
                 # Run the non-linear solver
-                sol = least_squares(ResidualsFcn, par0, bounds=(lb_red, ub_red), max_nfev=int(self._max_nfev), xtol=self._xtol, ftol=self._ftol, verbose=verbose)
+                sol = least_squares(ResidualsFcn, par0, jac=jacobian, bounds=(lb_red, ub_red), max_nfev=int(self._max_nfev), xtol=self._xtol, ftol=self._ftol, verbose=verbose)
                 nonlinfits.append(sol.x)
                 linfits.append(xfit)
                 fvals.append(2*sol.cost) # least_squares uses 0.5*sum(residual**2)

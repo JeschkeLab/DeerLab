@@ -494,10 +494,16 @@ def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None
     # search, the bootstrap samples and the profile points are all solves of it. The set-up includes
     # the decision whether to regularize (reg='auto'), which is thus made once, at the start values.
     uq = kwargs.pop('uq', True)
+    # Non-parametric models (with a vector of linear parameters, e.g. a distance distribution) use the
+    # exact variable-projection Jacobian. Parametric models use finite differences of the residuals: when
+    # an amplitude of a component (e.g. of a two-Gaussian distribution) reaches its bound, the exact
+    # Jacobian of that component's non-linear parameters is zero, and the fit cannot switch it back on.
+    nonparametric = any(np.all(model._params[key].linear) and model._params[key].size>1 for key in model._order())
     Amodel_fcn = lambda param: model._fcn(constants,param)
     problem = SNLLSProblem(y, Amodel_fcn, par0, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights,
                            subsets=ysubsets, lin_frozen=linfrozen, nonlin_frozen=nonlinfrozen,
-                           regparam=regparam, reg=reg, regparamrange=regparamrange, noiselvl=noiselvl, **kwargs)
+                           regparam=regparam, reg=reg, regparamrange=regparamrange, noiselvl=noiselvl,
+                           jacobian='varpro' if nonparametric else '2-point', **kwargs)
     # Settings of the solves (changed for the bootstrap samples and the profile points)
     solve_settings = {'uq': 'full' if uq else 'none', 'state': None}
     def fitfcn(y,penweights):
@@ -514,7 +520,7 @@ def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None
     # the selected weight.
     fitfcn = _outerOptimization(fitfcn,penalties,sigmas)
 
-    return SimpleNamespace(model=model, y=y, ysplit=ysplit, noiselvl=noiselvl, penalties=penalties,
+    return SimpleNamespace(model=model, y=y, ysplit=ysplit, noiselvl=noiselvl, penalties=penalties, problem=problem,
                            fitfcn=fitfcn, solve_settings=solve_settings, layout=layout, param_idx=param_idx,
                            nonlinfrozen=nonlinfrozen, normalization=normalization, normfactor_keys=normfactor_keys,
                            verbose_given='verbose' in kwargs, state=None)

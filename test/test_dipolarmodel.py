@@ -446,6 +446,16 @@ def test_fit_without_uq(V1path):
     assert 'Model parameters' in str(result_nouq)
 # ======================================================================
 
+# ======================================================================
+def test_fit_jacobian_choice(V1path): 
+    "Check that fits of non-parametric models use the variable-projection Jacobian, and of parametric ones finite differences"
+    from deerlab.fit import _prepare_fit
+    nonparametric = dipolarmodel(t,r,Bmodel=bg_hom3d,npathways=1)
+    parametric = dipolarmodel(t,r,dd_gauss2,bg_hom3d,npathways=1)
+    assert _prepare_fit(nonparametric,V1path).problem._jacobian == 'varpro'
+    assert _prepare_fit(parametric,V1path).problem._jacobian == '2-point'
+# ======================================================================
+
 # Fixtures
 # ----------------------------------------------------------------------
 tdeer = np.linspace(-0.5,5,300)

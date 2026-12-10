@@ -384,6 +384,32 @@ def test_SNLLSProblem_complex(complex_mock_data,complex_mock_Amodel):
 # ======================================================================
 
 # ======================================================================
+def test_SNLLSProblem_varpro_jacobian(mock_data,mock_Amodel):
+    "Check that the variable-projection Jacobian gives the same fit as finite differences"
+    result_fd, _ = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl).solve()
+    result_vp, _ = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,jacobian='varpro').solve()
+    assert np.allclose(result_vp.nonlin,result_fd.nonlin,rtol=1e-3)
+    assert np.allclose(result_vp.model,result_fd.model,atol=1e-3)
+    assert abs(np.log10(result_vp.regparam/result_fd.regparam)) < 0.05
+# ======================================================================
+
+# ======================================================================
+def test_SNLLSProblem_varpro_jacobian_with_penalty(mock_data,mock_Amodel):
+    "Check that finite differences are used with custom penalties, also when the variable-projection Jacobian is requested"
+    penalty = lambda pnonlin, plin: 1e-3*np.diff(plin)
+    result_fd, _ = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,extrapenalty=penalty).solve()
+    result_vp, _ = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,extrapenalty=penalty,jacobian='varpro').solve()
+    _assert_same_fit(result_vp, result_fd)
+# ======================================================================
+
+# ======================================================================
+def test_SNLLSProblem_invalid_jacobian(mock_data,mock_Amodel):
+    "Check that an unknown Jacobian is rejected"
+    with pytest.raises(ValueError):
+        SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,jacobian='exact')
+# ======================================================================
+
+# ======================================================================
 def test_SNLLSProblem_wrong_data(mock_data,mock_Amodel,complex_mock_data,complex_mock_Amodel):
     "Check that data with a different layout than the set-up is rejected"
     problem = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
