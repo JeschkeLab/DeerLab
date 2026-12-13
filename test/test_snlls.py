@@ -330,3 +330,51 @@ def test_single_linear_parameter_uncertainty():
     assert np.allclose(c*fit1.linUncert.std, fit2.linUncert.std, rtol=1e-4)
     assert np.allclose(fit1.nonlinUncert.std, fit2.nonlinUncert.std, rtol=1e-4)
 # ======================================================================
+
+def test_covariance_gauss_newton():
+    "Check that the parameter covariance is the sandwich covariance of the full Jacobian ∂r/∂(θ,x)"
+    from deerlab.utils import hccm
+
+    tt = np.linspace(0,5,150)
+    Amodel = lambda p: np.column_stack([np.exp(-p[0]*tt), np.ones_like(tt)])
+    y = Amodel([0.7])@np.array([2.0,0.3]) + whitegaussnoise(tt,0.02,seed=1)
+    fit = snlls(y, Amodel, par0=[0.5], lb=[0], ub=[5], reg=False)
+
+    k, x = fit.nonlin[0], fit.lin
+    J = np.column_stack([-tt*np.exp(-k*tt)*x[0], Amodel([k])])
+    covmat = hccm(J, Amodel([k])@x - y)
+
+    assert np.allclose(fit.paramUncert.covmat, covmat, rtol=1e-3, atol=1e-12)
+# ======================================================================
+
+def test_frozen_nonlinear_uncertainty():
+    "Check that freezing a non-linear parameter gives the uncertainty of the model without it"
+
+    tt = np.linspace(0,5,150)
+    Amodel = lambda p: np.column_stack([np.exp(-p[0]*tt), np.exp(-p[1]*tt)])
+    y = Amodel([0.3,2.0])@np.array([1.0,1.0]) + whitegaussnoise(tt,0.01,seed=1)
+
+    fit = snlls(y, Amodel, par0=[0.3,1.5], lb=[0,0], ub=[5,5], reg=False, nonlin_frozen=[0.3,None])
+    reduced = snlls(y, lambda p: Amodel([0.3,p[0]]), par0=[1.5], lb=[0], ub=[5], reg=False)
+
+    assert fit.nonlinUncert.std[0] == 0
+    assert np.allclose(fit.nonlinUncert.std[1], reduced.nonlinUncert.std, rtol=1e-3)
+    assert np.allclose(fit.linUncert.std, reduced.linUncert.std, rtol=1e-3)
+# ======================================================================
+
+def test_frozen_linear_with_regularization():
+    "Check that frozen linear parameters can be combined with regularization"
+
+    t = np.linspace(0,4,200)
+    r = np.linspace(1,8,80)
+    Amodel = lambda lam: dipolarkernel(t,r,mod=lam)
+    y = Amodel(0.2)@dd_gauss(r,3,0.2) + whitegaussnoise(t,0.001,seed=1)
+    frozen = np.where(r>6,0,None).astype(object)
+
+    fit = snlls(y, Amodel, [0.3], [0], [1], lbl=np.zeros_like(r), lin_frozen=frozen)
+
+    assert np.isclose(fit.nonlin[0], 0.2, atol=1e-2)
+    assert np.all(fit.lin[r>6] == 0)
+    assert np.all(fit.linUncert.std[r>6] == 0)
+    assert np.all(fit.linUncert.std[r<=6] > 0)
+# ======================================================================

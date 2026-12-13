@@ -169,3 +169,39 @@ def test_moment_factored_covmat_readonly():
     with pytest.raises(ValueError):
         uq.covmat[0,0] = 1
 # =================================================================================================
+
+@pytest.mark.parametrize('factored', [False, True])
+def test_join_moment(factored):
+    "Check that joining moment-based results gives a block-diagonal covariance"
+    from scipy.linalg import block_diag
+    M = np.random.default_rng(1).standard_normal((3,2))
+    uq1 = UQResult('moment', np.array([1.0, 2.0]), np.array([[1.0, 0.5],[0.5, 2.0]]), lb=[0, 0], ub=[5, 5])
+    uq2 = UQResult('moment', np.array([3.0]), np.array([[4.0]]), lb=[-1], ub=[1])
+    if factored:
+        uq1 = uq1.propagate(lambda p: M@p, jacobian=M)
+    joined = uq1.join(uq2)
+
+    covmat = block_diag(uq1.covmat, uq2.covmat)
+    assert np.allclose(joined.mean, np.concatenate([uq1.mean, uq2.mean]))
+    assert np.allclose(joined.covmat, covmat)
+    assert np.allclose(joined.std, np.sqrt(np.diag(covmat)))
+    assert np.array_equal(joined.lb, np.concatenate([uq1.lb, uq2.lb]))
+    assert np.array_equal(joined.ub, np.concatenate([uq1.ub, uq2.ub]))
+# =================================================================================================
+
+def test_join_bootstrap():
+    "Check that joining bootstrap results concatenates the samples"
+    rng = np.random.default_rng(1)
+    uq1 = UQResult('bootstrap', rng.standard_normal((50,2)))
+    uq2 = UQResult('bootstrap', rng.standard_normal((50,1)))
+    joined = uq1.join(uq2)
+    assert np.allclose(joined.samples, np.concatenate([uq1.samples, uq2.samples], axis=1))
+# =================================================================================================
+
+def test_join_mismatched_types():
+    "Check that results of different types cannot be joined"
+    uq1 = UQResult('moment', np.array([1.0]), np.array([[1.0]]))
+    uq2 = UQResult('bootstrap', np.random.default_rng(1).standard_normal((50,1)))
+    with pytest.raises(TypeError):
+        uq1.join(uq2)
+# =================================================================================================
