@@ -820,8 +820,12 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
 
         # Jacobian (non-linear part)
         Jnonlin = Jacobian(_ResidualsFcn,nonlinfit,lb,ub)
-        # Jacobian (linear part)
-        scale = np.trapezoid(linfit,np.arange(Nlin))
+        # Jacobian (linear part). Its columns are multiplied by the magnitude of the linear parameters
+        # to condition JᵀJ; the covariance is rescaled below, so any non-zero scale gives the same result.
+        # A single linear parameter has no trapezoid area, so its magnitude is used instead.
+        scale = np.trapezoid(linfit,np.arange(Nlin)) if Nlin>1 else np.sum(np.abs(linfit))
+        if scale==0 or not np.isfinite(scale):
+            scale = 1
         Jlin = (weights[:,np.newaxis]*Amodel(nonlinfit))[mask,:]
         if includeExtrapenalty:
             for penalty in extrapenalty:

@@ -771,6 +771,8 @@ def store_pickle(obj, filename):
     filename : string 
         Name (and path) of the file to save the pickled object to. The object is saved as a ``.pkl`` file. If `filename` does not end in ".pkl", the extension is added automatically.
 
+    .. note:: Pickled files can only be read with the same DeerLab and Python versions that stored them. To keep fit results across versions, use :ref:`save` and :ref:`load` instead.
+
     Examples
     --------
     store_pickle(my_object, 'my_file.pkl')
@@ -796,6 +798,8 @@ def read_pickle(filename):
     -------
     object
         The deserialized Python object.
+
+    .. note:: Pickled files can only be read with the same DeerLab and Python versions that stored them. To keep fit results across versions, use :ref:`save` and :ref:`load` instead.
 
     .. warning:: It is possible to construct malicious pickle data which will execute arbitrary code during unpickling. Never unpickle data that could have come from an untrusted source, or that could have been tampered with. See `here <https://docs.python.org/3/library/pickle.html>`_ for more information.
 

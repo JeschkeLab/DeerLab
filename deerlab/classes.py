@@ -167,11 +167,7 @@ class UQResult:
             self.mean = parfit
             self.median = parfit
             # The covariance is held either dense or as factors (see _from_covfactor)
-            self._covfactor = None
-            self._covfactor_imag = None
             self.covmat = covmat
-            if covmat is not None:
-                self.std = np.sqrt(np.diag(covmat))
 
         # Profile-based CI specific fields
         elif uqtype == 'profile':
@@ -235,22 +231,33 @@ class UQResult:
 
     @property
     def covmat(self):
+        """
+        Covariance matrix. If it was built from the covariance factors, it is read-only: assign
+        a new matrix instead of editing it in place.
+        """
         if self._covmat is None and self._covfactor is not None:
             covmat = self._covfactor@self._covfactor.T
             if self._covfactor_imag is not None:
                 covmat = covmat + 1j*self._covfactor_imag@self._covfactor_imag.T
+            # In-place edits would not reach the factors, which std, ci and propagate use
+            covmat.flags.writeable = False
             self._covmat = covmat
         return self._covmat
 
     @covmat.setter
     def covmat(self,covmat):
+        # A new matrix replaces the factors and the standard deviations derived from them
         self._covmat = covmat
+        self._covfactor = None
+        self._covfactor_imag = None
+        if self.type=='moment' and covmat is not None:
+            self.std = np.sqrt(np.diag(covmat))
 
     def _real_covfactor(self):
-        "Factor of a real covariance matrix, computed from the dense one if not stored"
-        if self._covfactor is None:
-            self._covfactor = _psd_factor(np.asarray(self._covmat,dtype=float))
-        return self._covfactor
+        "Factor of the real covariance matrix: the stored one, or else computed from the dense matrix"
+        if self._covfactor is not None:
+            return self._covfactor
+        return _psd_factor(np.asarray(self._covmat,dtype=float))
     #--------------------------------------------------------------------------------
 
 
