@@ -149,3 +149,23 @@ def test_moment_propagation_factored(iscomplex):
         twice = modeluq.propagate(lambda y: M2@y, jacobian=M2)
         assert np.allclose(twice.covmat, M2@Cref@M2.T)
 # =================================================================================================
+
+def test_moment_covmat_assignment():
+    "Check that assigning a covariance matrix updates std and propagate, also on a factored result"
+    rng = np.random.default_rng(1)
+    M = rng.standard_normal((30,3))
+    uq = UQResult('moment', np.ones(3), np.eye(3)).propagate(lambda p: M@p, jacobian=M)
+
+    covmat = M@np.diag([1.0, 4.0, 9.0])@M.T
+    uq.covmat = covmat
+    assert np.allclose(uq.std, np.sqrt(np.diag(covmat)))
+    assert np.allclose(uq.propagate(lambda y: 2*y, jacobian=2*np.eye(30)).covmat, 4*covmat)
+# =================================================================================================
+
+def test_moment_factored_covmat_readonly():
+    "Check that the covariance matrix built from factors cannot be edited in place"
+    M = np.random.default_rng(1).standard_normal((30,3))
+    uq = UQResult('moment', np.ones(3), np.eye(3)).propagate(lambda p: M@p, jacobian=M)
+    with pytest.raises(ValueError):
+        uq.covmat[0,0] = 1
+# =================================================================================================

@@ -314,3 +314,19 @@ def test_model_uncertainty_invariant_to_linear_units():
     # Cross-covariance of the non-linear and linear parameters scales with the linear units
     assert np.allclose(c*fit1.paramUncert.covmat[0,1:], fit2.paramUncert.covmat[0,1:], rtol=1e-4)
 # ======================================================================
+
+def test_single_linear_parameter_uncertainty():
+    "Check that a single linear parameter gets a non-zero uncertainty that scales with its units"
+
+    tt = np.linspace(0,5,150)
+    Amodel = lambda p: np.exp(-p[0]*tt)[:,np.newaxis]
+    y = 2.0*np.exp(-0.7*tt) + whitegaussnoise(tt,0.02,seed=1)
+
+    c = 100
+    fit1 = snlls(y, Amodel, par0=[0.5], lb=[0], ub=[5], reg=False)
+    fit2 = snlls(y, lambda p: Amodel(p)/c, par0=[0.5], lb=[0], ub=[5], reg=False)
+
+    assert fit1.linUncert.std[0] > 0
+    assert np.allclose(c*fit1.linUncert.std, fit2.linUncert.std, rtol=1e-4)
+    assert np.allclose(fit1.nonlinUncert.std, fit2.nonlinUncert.std, rtol=1e-4)
+# ======================================================================
