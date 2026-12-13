@@ -116,3 +116,36 @@ def test_to_and_from_dict(uncertainty_quantification_simulation, method):
     assert np.allclose(uq.ci(90),uq_reconstructed.ci(90),rtol=1e-2)
     assert np.allclose(uq.ci(50),uq_reconstructed.ci(50),rtol=1e-2)
 # =================================================================================================
+
+# =================================================================================================
+@pytest.mark.parametrize('iscomplex', [False, True])
+def test_moment_propagation_factored(iscomplex):
+    "Check the factored moment propagation against the dense propagation J C Jᵀ"
+    from deerlab.utils import nearest_psd
+    rng = np.random.default_rng(1)
+    B = rng.standard_normal((4,4))
+    covmat = B@B.T
+    mean = np.array([1.0, 2.0, 0.5, 3.0])
+    M = rng.standard_normal((30,4))
+    if iscomplex:
+        model = lambda p: M@p*np.exp(-0.3j)
+        J = np.concatenate([M.real*np.cos(0.3), -M*np.sin(0.3)])
+    else:
+        model = lambda p: M@p
+        J = M
+    Cref = nearest_psd(J@covmat@J.T)
+    if iscomplex:
+        Cref = Cref[:30,:30] + 1j*Cref[30:,30:]
+
+    uq = UQResult('moment', mean, covmat)
+    modeluq = uq.propagate(model, jacobian=M*np.exp(-0.3j) if iscomplex else M)
+
+    assert np.allclose(modeluq.std, np.sqrt(np.diag(Cref)))
+    assert np.allclose(modeluq.covmat, Cref)
+    assert np.allclose(modeluq.ci(95), UQResult('moment', model(mean), Cref).ci(95))
+    # Propagating again from the factored result matches propagating the dense matrix
+    if not iscomplex:
+        M2 = rng.standard_normal((10,30))
+        twice = modeluq.propagate(lambda y: M2@y, jacobian=M2)
+        assert np.allclose(twice.covmat, M2@Cref@M2.T)
+# =================================================================================================

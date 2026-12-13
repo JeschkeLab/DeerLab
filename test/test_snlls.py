@@ -294,3 +294,23 @@ def test_docstring():
     "Check that the docstring includes all variables and keywords."
     assert_docstring(snlls)
 # ======================================================================
+
+# ======================================================================
+def test_model_uncertainty_invariant_to_linear_units():
+    "Check that the model uncertainty does not depend on the units of the linear parameters"
+
+    tt = np.linspace(0,5,150)
+    Amodel = lambda p: np.column_stack([np.exp(-p[0]*tt), np.ones_like(tt)])
+    y = Amodel([0.7])@np.array([2.0,0.3]) + whitegaussnoise(tt,0.02,seed=1)
+
+    # Same model, with the linear parameters in units 100 times smaller
+    c = 100
+    fit1 = snlls(y, Amodel, par0=[0.5], lb=[0], ub=[5], reg=False, modeluq=True)
+    fit2 = snlls(y, lambda p: Amodel(p)/c, par0=[0.5], lb=[0], ub=[5], reg=False, modeluq=True)
+
+    assert np.allclose(fit1.model, fit2.model)
+    assert np.allclose(fit1.modelUncert.std, fit2.modelUncert.std, rtol=1e-4)
+    assert np.allclose(c*fit1.linUncert.std, fit2.linUncert.std, rtol=1e-4)
+    # Cross-covariance of the non-linear and linear parameters scales with the linear units
+    assert np.allclose(c*fit1.paramUncert.covmat[0,1:], fit2.paramUncert.covmat[0,1:], rtol=1e-4)
+# ======================================================================
