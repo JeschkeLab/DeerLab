@@ -3,7 +3,7 @@
 import numpy as np
 import types
 from joblib import delayed
-from deerlab.blasthreads import limit_blas_threads, parallel_worker
+from deerlab.blasthreads import limit_blas_threads
 from deerlab.classes import UQResult
 from deerlab.utils import isnumeric, _ProgressParallel
 from deerlab.noiselevel import noiselevel
@@ -154,7 +154,7 @@ def bootstrap_analysis(fcn,Vexp,Vfit, samples=1000, noiselvl=None, resampling='g
 
     # Run the analysis function for all samples in series (cores=1) or in parallel (cores>1)
     if verbose : print(f'Bootstrap analysis with {cores} cores:')
-    out = _ProgressParallel(n_jobs=cores,total=nSamples,use_tqdm=verbose)(delayed(parallel_worker(fcn,cores))(Vsample) for Vsample in Vsamples)
+    out = _ProgressParallel(n_jobs=cores,total=nSamples,use_tqdm=verbose)(delayed(fcn)(Vsample) for Vsample in Vsamples)
     
     # Post-process the outputs
     for varargout in out:

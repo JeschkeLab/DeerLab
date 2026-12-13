@@ -9,6 +9,7 @@ from functools import wraps
 import pickle
 from tqdm.auto import tqdm
 from joblib import Parallel
+from deerlab.blasthreads import with_caller_setting
 
 def parse_multidatasets(y_, A, weights, noiselvl, precondition=False, masks=None, subsets=None):
 #===============================================================================
@@ -969,16 +970,18 @@ class _ProgressParallel(Parallel):
     Patch for joblib.Parallel
 
     Overrides the print_progress() method to enable the synchronous use of the TQDM bar
-    even for parallel processing.  
+    even for parallel processing. Runs each task with the caller's BLAS thread setting
+    (``set_num_threads``), which joblib's worker processes would otherwise not get.
     """
     def __init__(self, use_tqdm=True, total=None, *args, **kwargs):
         self._use_tqdm = use_tqdm
         self._total = total
         super().__init__(*args, **kwargs)
 
-    def __call__(self, *args, **kwargs):
+    def __call__(self, iterable):
+        tasks = ((with_caller_setting(func), args, kwargs) for func, args, kwargs in iterable)
         with tqdm(disable=not self._use_tqdm, total=self._total) as self._pbar:
-            return Parallel.__call__(self, *args, **kwargs)
+            return Parallel.__call__(self, tasks)
 
     def print_progress(self):
         if self._total is None:
