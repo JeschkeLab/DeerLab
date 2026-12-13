@@ -461,10 +461,7 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
         penalties = []
         extrapenalties = lambda *_: None
 
-    # Regularization is a smoothness prior over a vector of linear parameters, such as a non-parametric
-    # distance distribution. Models with only scalar linear parameters (e.g. the amplitudes of a parametric
-    # multi-Gaussian distribution) are not regularized automatically, unless a regularization operator or
-    # a regularization parameter value is given.
+    # Regularization only when there is a vector of linear parameters (non-parametric model) and the user did not request a specific regularization parameter or operator
     nonparametric = any(model._params[key].linear and model._params[key].size>1 for key in model._order())
     requested = kwargs.get('regop') is not None or not isinstance(regparam,str)
     if isinstance(reg,str) and reg=='auto' and not nonparametric and not requested:
