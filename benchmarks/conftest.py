@@ -102,6 +102,16 @@ def data_4pdeer_long():
     return dict(t=t, r=r, V=V, tau1=tau1, tau2=tau2)
 
 @pytest.fixture(scope='session')
+def data_4pdeer_very_long():
+    "Single-pathway 4-pulse DEER dataset with a very long evolution time: 2000 time points with an 8 ns step"
+    tau1, tau2 = 0.3, 16.3  # μs
+    t = 0.1 + 0.008*np.arange(2000)  # μs
+    r = np.linspace(2, 6, 150)  # nm
+    experiment = dl.ex_4pdeer(tau1, tau2, pathways=[1])
+    V = _simulate(t, r, experiment, mod=0.35, reftime=tau1, conc=30)
+    return dict(t=t, r=r, V=V, tau1=tau1, tau2=tau2)
+
+@pytest.fixture(scope='session')
 def data_5pdeer():
     "Reverse 5-pulse DEER dataset with the main pathway and the 4pDEER-like pathway at t=tau2"
     tau1, tau2, tau3 = 3.9, 3.7, 0.3  # μs
