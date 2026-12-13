@@ -429,8 +429,9 @@ def _hccm_factor(J,residual,mode='HC1'):
     (see ``hccm``). ``F`` has one row per parameter and at most as many columns, so
     covariances propagated through a Jacobian ``Jm`` stay factored as ``Jm@F``.
     """
-    # Number of parameters (k) & Number of variables (n)
-    n,k = np.shape(J)
+    # Number of parameters (k) & Number of variables (n). Zero columns (e.g. frozen parameters) are not counted
+    n = np.shape(J)[0]
+    k = np.count_nonzero(np.any(J!=0,axis=0))
     JtJinv = np.linalg.pinv(J.T@J)
     # Leverage: diagonal of the hat matrix J (JᵀJ)⁻¹ Jᵀ, without forming the n×n matrix
     h = np.sum((J@JtJinv)*J,axis=1)
