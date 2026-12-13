@@ -418,56 +418,75 @@ def hccm(J,residual,mode='HC1'):
        Theory and Methods, 36(10), 1877-1888. DOI: 10.1080/03610920601126589
     """
 
-    # Hat matrix
-    H = J@np.linalg.pinv(J.T@J)@J.T
-    # Get leverage
-    h = np.diag(H)
+    F = _hccm_factor(J,residual,mode)
+    return F@F.T
+#===============================================================================
+
+#===============================================================================
+def _hccm_factor(J,residual,mode='HC1'):
+    """
+    Factor ``F`` of the heteroscedasticity consistent covariance matrix ``C = F@F.T``
+    (see ``hccm``). ``F`` has one row per parameter and at most as many columns, so
+    covariances propagated through a Jacobian ``Jm`` stay factored as ``Jm@F``.
+    """
     # Number of parameters (k) & Number of variables (n)
     n,k = np.shape(J)
+    JtJinv = np.linalg.pinv(J.T@J)
+    # Leverage: diagonal of the hat matrix J (JᵀJ)⁻¹ Jᵀ, without forming the n×n matrix
+    h = np.sum((J@JtJinv)*J,axis=1)
 
     # IF the number of parameters and variables are equal default to the HC0 mode to avoid zero-division
     if n==k: mode='HC0'
 
     # Select estimation method using established nomenclature
+    # v is the diagonal of the estimated data covariance matrix V
     if mode.upper() == 'HC0': # White,(1980),[1]
-        # Estimate the data covariance matrix
-        V = np.diag(residual**2)
-        
+        v = residual**2
+
     elif mode.upper() == 'HC1': # MacKinnon and White,(1985),[2]
-        # Estimate the data covariance matrix
-        V = n/(n-k)*np.diag(residual**2)
-        
+        v = n/(n-k)*residual**2
+
     elif mode.upper() == 'HC2': # MacKinnon and White,(1985),[2]
-        # Estimate the data covariance matrix
-        V = np.diag(residual**2/(1-h))
-        
+        v = residual**2/(1-h)
+
     elif mode.upper() == 'HC3': # Davidson and MacKinnon,(1993),[3]
-        # Estimate the data covariance matrix
-        V = np.diag(residual/(1-h))**2
-        
+        v = (residual/(1-h))**2
+
     elif mode.upper() == 'HC4': # Cribari-Neto,(2004),[4]
         # Compute discount factor
         delta = np.minimum(4,n*h/k)
-        # Estimate the data covariance matrix
-        V = np.diag(residual**2./((1 - h)**delta))
-        
+        v = residual**2./((1 - h)**delta)
+
     elif mode.upper() == 'HC5': # Cribari-Neto,(2007),[5]
         # Compute inflation factor
         k = 0.7
         alpha = np.minimum(np.maximum(4,k*max(h)/np.mean(h)),h/np.mean(h))
-        # Estimate the data covariance matrix
-        V = np.diag(residual**2./(np.sqrt((1 - h)**alpha)))
-            
+        v = residual**2./(np.sqrt((1 - h)**alpha))
+
     else:
         raise KeyError('HCCM estimation mode not found.')
 
-    # Heteroscedasticity Consistent Covariance Matrix (HCCM) estimator
-    C = np.linalg.pinv(J.T@J)@J.T@V@J@np.linalg.pinv(J.T@J)
+    # HCCM estimator (sandwich): C = (JᵀJ)⁻¹ Jᵀ V J (JᵀJ)⁻¹ = B Bᵀ with B = (JᵀJ)⁻¹ Jᵀ V^½
+    if np.all(v>=0):
+        # Bᵀ = QR gives C = RᵀR, so F = Rᵀ is exact and positive semi-definite by construction
+        B = JtJinv@(J*np.sqrt(v)[:,np.newaxis]).T
+        F = np.linalg.qr(B.T,mode='r').T
+    else:
+        # Negative variance estimates (leverage ≥ 1, or n < k): project C onto the PSD cone
+        F = _psd_factor(JtJinv@((J*v[:,np.newaxis]).T@J)@JtJinv)
+    return F
+#===============================================================================
 
-    # Ensure that the covariance matrix is positive semi-definite
-    C = nearest_psd(C)
-
-    return C
+#===============================================================================
+def _psd_factor(C):
+    """
+    Factor ``F`` of the nearest positive semi-definite matrix to the symmetric part of ``C``,
+    such that ``nearest_psd(C) ≈ F@F.T``.
+    """
+    if np.size(C)==0:
+        return np.zeros((np.shape(C)[0],0))
+    eigval, eigvec = scp.linalg.eigh((C + C.T)/2)
+    return eigvec*np.sqrt(np.maximum(eigval,0))
 #===============================================================================
 
 #===============================================================================
