@@ -106,6 +106,22 @@ def test_4pdeer_single_pathway_long(benchmark, data_4pdeer_long):
 # ======================================================================
 
 @pytest.mark.benchmark(group='fit')
+def test_4pdeer_single_pathway_very_long(benchmark, data_4pdeer_very_long):
+    "4-pulse DEER, single pathway, Tikhonov regularization, very long evolution time (2000 time points, 8 ns step)"
+    d = data_4pdeer_very_long
+
+    def analysis():
+        experiment = dl.ex_4pdeer(d['tau1'], d['tau2'], pathways=[1])
+        Vmodel = dl.dipolarmodel(d['t'], d['r'], experiment=experiment)
+        return dl.fit(Vmodel, d['V'])
+
+    results = run_cold(benchmark, analysis)
+
+    # Over 16 μs the selected regularization is stronger, which smooths P (overlap 0.89 on main)
+    assert overlap(d['r'], results.P) > 0.85
+# ======================================================================
+
+@pytest.mark.benchmark(group='fit')
 def test_4pdeer_single_pathway_long_dd_gauss(benchmark, data_4pdeer_long_unimodal):
     "4-pulse DEER, single pathway, parametric single-Gaussian distribution, long evolution time"
     d = data_4pdeer_long_unimodal

@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from deerlab import sophegrid
 
 
@@ -55,3 +56,27 @@ def test_config():
     assert 'LAPACK' in config_dict['scipy']
     
     show_config()   
+
+# ======================================================================
+@pytest.mark.parametrize('mode', ['HC0','HC1','HC2','HC3','HC4','HC5'])
+def test_hccm_matches_dense_formula(mode):
+    "Check that hccm agrees with the dense sandwich estimator, and that its factor reproduces it"
+    from deerlab.utils import hccm, _hccm_factor, nearest_psd
+    rng = np.random.default_rng(0)
+    J = rng.standard_normal((60,5))@np.diag([1,10,0.1,3,1e-2])
+    res = 0.1*rng.standard_normal(60)
+
+    # Reference: dense hat matrix and data covariance matrix
+    n,k = J.shape
+    JtJinv = np.linalg.pinv(J.T@J)
+    h = np.diag(J@JtJinv@J.T)
+    v = {'HC0': res**2, 'HC1': n/(n-k)*res**2, 'HC2': res**2/(1-h), 'HC3': (res/(1-h))**2,
+         'HC4': res**2/(1-h)**np.minimum(4,n*h/k),
+         'HC5': res**2/np.sqrt((1-h)**np.minimum(np.maximum(4,0.7*max(h)/np.mean(h)),h/np.mean(h)))}[mode]
+    Cref = nearest_psd(JtJinv@J.T@np.diag(v)@J@JtJinv)
+
+    F = _hccm_factor(J,res,mode)
+    assert F.shape[0]==k
+    assert np.allclose(F@F.T, Cref, rtol=1e-8, atol=1e-14*np.max(np.abs(Cref)))
+    assert np.allclose(hccm(J,res,mode), Cref, rtol=1e-8, atol=1e-14*np.max(np.abs(Cref)))
+# ======================================================================

@@ -9,7 +9,7 @@ from scipy.optimize import least_squares, lsq_linear
 import deerlab as dl
 from deerlab.classes import UQResult
 from deerlab.fitresult import FitResult
-from deerlab.utils import multistarts, hccm, parse_multidatasets, goodness_of_fit, Jacobian
+from deerlab.utils import multistarts, _hccm_factor, parse_multidatasets, goodness_of_fit, Jacobian
 import time 
 
 
@@ -849,8 +849,10 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
 
         # Jacobian (non-linear part)
         Jnonlin = Jacobian(_ResidualsFcn,nonlinfit,lb,ub)
-        # Jacobian (linear part)
-        scale = np.trapezoid(linfit,np.arange(Nlin))
+        # Jacobian (linear part). A single linear parameter has no trapezoid area, so its magnitude is used instead.
+        scale = np.trapezoid(linfit,np.arange(Nlin)) if Nlin>1 else np.sum(np.abs(linfit))
+        if scale==0 or not np.isfinite(scale):
+            scale = 1
         Jlin = (weights[:,np.newaxis]*Amodel(nonlinfit))[mask,:]
         if includeExtrapenalty:
             for penalty in extrapenalty:
@@ -861,24 +863,25 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         # Full Jacobian
         J = np.concatenate((Jnonlin,Jlin),axis=1)
 
-        # Calculate the heteroscedasticity consistent covariance matrix
-        covmatrix = hccm(J, res)
+        # Factor F of the heteroscedasticity consistent covariance matrix C = F Fᵀ
+        covfactor = _hccm_factor(J, res)
 
         # Get combined parameter sets and boundaries
         parfit = np.concatenate((nonlinfit, linfit))
         lbs = np.concatenate((lb, lbl))
         ubs = np.concatenate((ub, ubl))
 
-        # Account for scale of linear parameters since covariance matrix is scale invariant
-        covmatrix[np.ix_(lin_subset,lin_subset)] *= scale**2
-        
-        # Set rows/columns corresponding to frozen parameters to zero
+        # The linear columns of J were multiplied by scale, i.e. F holds the covariance of
+        # linfit/scale: scaling their rows by scale scales the linear block by scale² and
+        # the non-linear/linear cross-covariances by scale
+        covfactor[lin_subset,:] *= scale
+
+        # Frozen parameters have no uncertainty: zero rows give zero rows and columns of C
         frozen = np.concatenate([nonlin_frozen,lin_frozen])
-        covmatrix[frozen,:] = 0
-        covmatrix[:,frozen] = 0
+        covfactor[frozen,:] = 0
 
         # Construct the uncertainty quantification object
-        paramuq = UQResult('moment', parfit, covmatrix, lbs, ubs)
+        paramuq = UQResult._from_covfactor(parfit, covfactor, lbs, ubs)
 
         # Split the uncertainty quantification of nonlinear/linear parts
         paramuq_nonlin = uq_subset(paramuq,nonlin_subset,lb,ub)
