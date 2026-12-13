@@ -58,6 +58,8 @@ Unreleased
 - |efficiency| : Calling a merged model now evaluates each of its submodels once instead of twice (e.g. in ``FitResult.evaluate`` and ``FitResult.propagate``).
 - |fix| : A copy of a dipolar model now has its own background model. Before, renaming a parameter in the copy also renamed it in the background model of the original.
 - |api| : Assigning a model to the background model of a dipolar model (``Vmodel.Bmodel = ...``) replaces it, and later renames and links apply to the new one. Assigning ``None`` removes it, after which ``fit`` no longer computes ``bg``. Other values raise a ``TypeError``.
+- |efficiency| : Moment-based uncertainties are propagated as covariance factors of rank at most the number of fitted parameters. Model responses (e.g. ``modelUncert``, ``bgUncert``, ``FitResult.propagate``) no longer build and diagonalize a dense covariance matrix per output point. ``UQResult.covmat`` is computed only when accessed. ``hccm`` no longer forms the data-sized hat and covariance matrices.
+- |fix| : The moment-based covariance between the non-linear and linear parameters of ``fit`` and ``snlls`` was missing a factor of the linear-parameter scale. This mostly affects uncertainties propagated to quantities that depend on both kinds of parameters, such as the fitted signal (``modelUncert``), which are now narrower, and no longer depend on the units of the linear parameters. Uncertainties of the parameters themselves (e.g. ``PUncert``, ``modUncert``) and of background functions are unchanged.
 
 Release ``v1.2`` - June 2026
 ------------------------------------------
