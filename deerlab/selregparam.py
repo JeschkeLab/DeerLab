@@ -206,12 +206,9 @@ def _evalalpha(alpha,y,A,L,solver,selmethod,noiselvl,weights):
     # Solve linear LSQ problem
     P = solver(AtAreg,Aty)
 
-    # Moore-PeNose pseudoinverse (with the pseudoinverse of the normal-equations matrix if it is
-    # numerically singular, e.g. for a zero column of the design matrix)
-    if dl.solvers._is_singular(AtAreg):
-        pA = np.linalg.pinv(AtAreg)@wA.T
-    else:
-        pA = np.linalg.inv(AtAreg)@wA.T
+    # Moore-Penrose pseudoinverse (AᵀA + α²LᵀL)⁻¹Aᵀ, with the least-squares solution if the
+    # normal-equations matrix is numerically singular, e.g. for a zero column of the design matrix
+    pA = dl.solvers._solve(AtAreg, wA.T)
     # Influence matrix
     H = wA@pA
 

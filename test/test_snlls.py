@@ -324,6 +324,29 @@ def test_SNLLS_linear_singular():
 # ======================================================================
 
 # ======================================================================
+@pytest.mark.parametrize('reg',['auto',False])
+def test_SNLLS_linear_parameters_different_scales(reg):
+    "Check that linear parameters whose design-matrix columns differ in size by ~1e8 are all fitted"
+    t = np.linspace(0,8000,400)
+    Amodel = lambda p: np.column_stack([np.exp(-p[0]*t), t**2, np.ones_like(t)])
+    y = Amodel([1e-3])@np.array([1, 1e-9, 0.2]) + whitegaussnoise(t,0.005,seed=1)
+    fit = snlls(y,Amodel,[5e-4],lb=[0],ub=[1],reg=reg,uq=False)
+    assert np.isclose(fit.nonlin[0],1e-3,rtol=0.01) and np.allclose(fit.lin[[0,2]],[1,0.2],rtol=0.01)
+# ======================================================================
+
+# ======================================================================
+@pytest.mark.parametrize('par0',[0.05,0.2,2])
+def test_SNLLS_nan_at_trial_step(par0):
+    "Check that a model returning NaN at a trial step of the optimizer does not abort the fit"
+    x = np.linspace(0,5,200)
+    # log(x+p) is NaN for p < 0, which the unbounded optimizer can try
+    Amodel = lambda p: np.log(x + p[0])[:,np.newaxis]
+    y = 2*np.log(x + 0.5) + whitegaussnoise(x,0.01,seed=1)
+    fit = snlls(y,Amodel,[par0],uq=False)
+    assert np.isclose(fit.nonlin[0],0.5,rtol=0.01) and np.isclose(fit.lin[0],2,rtol=0.01)
+# ======================================================================
+
+# ======================================================================
 def test_docstring():
     "Check that the docstring includes all variables and keywords."
     assert_docstring(snlls)

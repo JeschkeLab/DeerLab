@@ -452,14 +452,14 @@ def test_fit_parametric_not_regularized(V1path):
 # ======================================================================
 def test_fit_parametric_zero_amplitude_column(): 
     "Check that a two-Gaussian fit does not fail when the design matrix of the amplitudes becomes singular (issue #534)"
-    tlong = np.arange(0.1, 5.8, step=0.012)
-    rlong = np.linspace(2, 6, 150)
     experiment = ex_4pdeer(0.3, 6.0, pathways=[1])
-    r_fine = np.linspace(1.5, 6.5, 300)
-    P = np.interp(rlong, r_fine, dd_gauss2(r_fine, mean1=3.2, std1=0.25, mean2=4.2, std2=0.35, amp1=0.6, amp2=0.4))
-    V = dipolarmodel(tlong, rlong, experiment=experiment)(mod=0.35, reftime=0.3, conc=30, P=P)
-    V = V/np.max(V) + whitegaussnoise(tlong, 0.01, seed=3)
-    result = fit(dipolarmodel(tlong, rlong, Pmodel=dd_gauss2, experiment=experiment), V)
+    P = dd_gauss2(r, mean1=3.2, std1=0.25, mean2=4.2, std2=0.35, amp1=0.6, amp2=0.4)
+    V = dipolarmodel(t, r, experiment=experiment)(mod=0.35, reftime=0, conc=30, P=P) + whitegaussnoise(t, 0.01, seed=1)
+    Vmodel = dipolarmodel(t, r, Pmodel=dd_gauss2, experiment=experiment)
+    # The second Gaussian starts outside the distance range, so its amplitude column is exactly zero
+    Vmodel.mean2.set(par0=15)
+    Vmodel.std2.set(par0=0.05)
+    result = fit(Vmodel, V)
     assert np.isfinite(result.cost)
 # ======================================================================
 

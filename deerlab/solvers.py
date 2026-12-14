@@ -1,7 +1,6 @@
 # solvers.py - Collection of least-squares solvers
 
 # External dependencies
-import warnings
 import numpy as np
 import scipy.linalg
 from scipy.optimize import least_squares, lsq_linear
@@ -117,26 +116,41 @@ def _lsqcomponents(V, K, L=None, alpha=0, weights=None):
 
 
 # ===========================================================================================
-def _is_singular(M):
+def _equilibrate(M):
     """
-    Whether the square matrix M is numerically singular: its reciprocal condition number, estimated
-    from its LU factorization (LAPACK gecon), is below the machine precision.
+    Scale the normal-equations matrix M = AᵀA (+ α²LᵀL) to unit diagonal: returns D M D and the scaling d,
+    with D = diag(d). This is the matrix of the problem with unit-norm columns of A, so its condition
+    number does not depend on the units of the linear parameters.
     """
-    with warnings.catch_warnings():
-        # Exactly singular matrices are reported as such below
-        warnings.simplefilter('ignore', scipy.linalg.LinAlgWarning)
-        lu, _ = scipy.linalg.lu_factor(M)
-    gecon, = scipy.linalg.lapack.get_lapack_funcs(('gecon',), (lu,))
-    rcond, _ = gecon(lu, np.linalg.norm(M, 1), norm='1')
-    return not rcond >= np.finfo(float).eps
+    d = np.sqrt(np.abs(np.diag(M)))
+    d[d==0] = 1 # A zero column stays zero (and singular)
+    d = 1/d
+    return d[:,np.newaxis]*M*d, d
 # ===========================================================================================
 
 # ===========================================================================================
 def _solve(M, b):
-    "Solve M x = b, with the least-squares solution if M is numerically singular"
-    if _is_singular(M):
-        return np.linalg.lstsq(M, b, rcond=None)[0]
-    return np.linalg.solve(M, b)
+    """
+    Solve the normal equations M x = b (b a vector or a matrix of right-hand sides).
+
+    M = AᵀA (+ α²LᵀL) is symmetric positive semi-definite. It is scaled to unit diagonal (D M D) and
+    Cholesky-factorized. If it is numerically singular, i.e. not positive definite or with a reciprocal
+    condition number of D M D (LAPACK pocon) below the machine precision, the least-squares (minimum-norm)
+    solution is returned instead, e.g. for a zero column of the design matrix.
+    NaN or inf values in M propagate to x, so that the optimizer can step back from them.
+    """
+    if not np.all(np.isfinite(M)) or np.iscomplexobj(M):
+        return np.linalg.solve(M, b)
+    Ms, d = _equilibrate(M)
+    D = d if np.ndim(b)==1 else d[:,np.newaxis]
+    potrf, pocon, potrs = scipy.linalg.lapack.get_lapack_funcs(('potrf','pocon','potrs'), (Ms,))
+    c, info = potrf(Ms, lower=False, clean=False)
+    if info==0:
+        rcond, _ = pocon(c, np.linalg.norm(Ms, 1))
+    if info!=0 or not rcond >= np.finfo(float).eps:
+        return D*np.linalg.lstsq(Ms, D*b, rcond=None)[0]
+    x, _ = potrs(c, np.asfortranarray(D*b))
+    return D*x
 # ===========================================================================================
 
 # ===========================================================================================
