@@ -2,6 +2,7 @@
 
 # External dependencies
 import numpy as np
+import scipy.linalg
 from scipy.optimize import least_squares, lsq_linear
 # DeerLab dependencies
 import deerlab as dl
@@ -115,6 +116,44 @@ def _lsqcomponents(V, K, L=None, alpha=0, weights=None):
 
 
 # ===========================================================================================
+def _equilibrate(M):
+    """
+    Scale the normal-equations matrix M = AᵀA (+ α²LᵀL) to unit diagonal: returns D M D and the scaling d,
+    with D = diag(d). This is the matrix of the problem with unit-norm columns of A, so its condition
+    number does not depend on the units of the linear parameters.
+    """
+    d = np.sqrt(np.abs(np.diag(M)))
+    d[d==0] = 1 # A zero column stays zero (and singular)
+    d = 1/d
+    return d[:,np.newaxis]*M*d, d
+# ===========================================================================================
+
+# ===========================================================================================
+def _solve(M, b):
+    """
+    Solve the normal equations M x = b (b a vector or a matrix of right-hand sides).
+
+    M = AᵀA (+ α²LᵀL) is symmetric positive semi-definite. It is scaled to unit diagonal (D M D) and
+    Cholesky-factorized. If it is numerically singular, i.e. not positive definite or with a reciprocal
+    condition number of D M D (LAPACK pocon) below the machine precision, the least-squares (minimum-norm)
+    solution is returned instead, e.g. for a zero column of the design matrix.
+    NaN or inf values in M propagate to x, so that the optimizer can step back from them.
+    """
+    if not np.all(np.isfinite(M)) or np.iscomplexobj(M):
+        return np.linalg.solve(M, b)
+    Ms, d = _equilibrate(M)
+    D = d if np.ndim(b)==1 else d[:,np.newaxis]
+    potrf, pocon, potrs = scipy.linalg.lapack.get_lapack_funcs(('potrf','pocon','potrs'), (Ms,))
+    c, info = potrf(Ms, lower=False, clean=False)
+    if info==0:
+        rcond, _ = pocon(c, np.linalg.norm(Ms, 1))
+    if info!=0 or not rcond >= np.finfo(float).eps:
+        return D*np.linalg.lstsq(Ms, D*b, rcond=None)[0]
+    x, _ = potrs(c, np.asfortranarray(D*b))
+    return D*x
+# ===========================================================================================
+
+# ===========================================================================================
 def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
     """
     Preparation of linear least-squares 
@@ -144,13 +183,16 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
     if L is None and includeRegularization: 
         d = np.minimum(2,len(axis))
         L = dl.regoperator(axis,d)
+    # An operator without rows (e.g. the default one for fewer than three linear parameters) penalizes nothing
+    if includeRegularization and np.shape(L)[0]==0:
+        includeRegularization, L = False, None
 
 
     # Prepare the linear solver
     # ----------------------------------------------------------
     if not linearConstrained:
         # Unconstrained linear LSQ
-        linSolver = np.linalg.solve
+        linSolver = _solve
         parseResult = lambda result: result
 
     elif linearConstrained and not nonNegativeOnly:
@@ -316,11 +358,12 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     reg : boolean or string, optional
         Determines the use of regularization on the solution of the linear problem.
         
-        * ``'auto'`` - Automatic decision based con the condition number of the non-linear model ``Amodel``.
+        * ``'auto'`` - Automatic decision based on the condition number of the non-linear model ``Amodel``.
         * ``True`` - Forces regularization regardless of the condition number
         * ``False`` - Disables regularization regardless of the condition number
         
-        The default is ``'auto'``.
+        The default is ``'auto'``. A regularization operator without rows (e.g. the default one for fewer
+        than three linear parameters) penalizes nothing, so there is then no regularization.
 
     regparam : string or float scalar, optional
         Method for the automatic selection of the optimal regularization parameter:

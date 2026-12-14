@@ -295,10 +295,12 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
     reg : boolean or string, optional
         Determines the use of regularization on the solution of the linear problem.
         
-        * ``'auto'`` - Automatic decision based con the condition number of the non-linear model ``Amodel``.
+        * ``'auto'`` - Regularize if the problem is ill-conditioned and the model has a vector of linear parameters (e.g. a non-parametric distance distribution). Models with only scalar linear parameters (e.g. the amplitudes of parametric distributions) are regularized only if ``regop`` or a value of ``regparam`` is given.
         * ``True`` - Forces regularization regardless of the condition number
         * ``False`` - Disables regularization regardless of the condition number
-        
+
+        The default regularization operator (second-order differences) has no rows for fewer than three linear parameters. It then penalizes nothing, so even ``reg=True`` gives no regularization unless ``regop`` is given.
+
         The default is ``'auto'``.
 
     regparam : string or float scalar, optional
@@ -460,6 +462,12 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
         # If there are no penalties in the model
         penalties = []
         extrapenalties = lambda *_: None
+
+    # With reg='auto', regularize only if there is a vector of linear parameters (non-parametric model) or the user gave a regularization parameter or operator
+    nonparametric = any(model._params[key].linear and model._params[key].size>1 for key in model._order())
+    requested = kwargs.get('regop') is not None or not isinstance(regparam,str)
+    if isinstance(reg,str) and reg=='auto' and not nonparametric and not requested:
+        reg = False
 
     # Prepare the separable non-linear least-squares solver
     Amodel_fcn = lambda param: model._fcn(constants,param)
