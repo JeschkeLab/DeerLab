@@ -340,11 +340,13 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
     nnlsSolver : string, optional
         Solver used to solve a non-negative least-squares problem (if applicable):
 
-        * ``'qp'`` - Optimization of the NNLS problem using the ``quadprog`` package. Only Python <= 3.10.
-        * ``'cvx'`` - Optimization of the NNLS problem using the ``cvxopt`` package.
-        * ``'fnnls'`` - Optimization using the fast NNLS algorithm.
+        * ``'scipy'`` - Lawson–Hanson solver of ``scipy.optimize.nnls`` (see :func:`scipynnls`).
+        * ``'daqp'`` - Dual active-set solver of the optional ``daqp`` package (see :func:`daqpnnls`).
+        * ``'qp'`` - Goldfarb–Idnani dual solver of the ``quadprog`` package.
+        * ``'cvx'`` - Interior-point solver of the ``cvxopt`` package (see :func:`cvxnnls`).
+        * ``'fnnls'`` - Fast NNLS algorithm (see :func:`fnnls`).
         
-        The default is ``'cvx'``.
+        The default is ``'scipy'``.
 
     snlls_keyargs_docstrings
 

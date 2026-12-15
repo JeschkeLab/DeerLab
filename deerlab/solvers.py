@@ -3,7 +3,7 @@
 # External dependencies
 import numpy as np
 import scipy.linalg
-from scipy.optimize import least_squares, lsq_linear
+from scipy.optimize import least_squares, lsq_linear, nnls
 # DeerLab dependencies
 import deerlab as dl
 from deerlab.classes import UQResult
@@ -23,6 +23,10 @@ try:
     from quadprog import solve_qp
 except ImportError:
     solve_qp = None
+try:
+    import daqp
+except ImportError:
+    daqp = None
 
 
 def timestamp():
@@ -221,6 +225,12 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
             linSolver = lambda AtA, Aty: cvxnnls(AtA, Aty, tol=tol, maxiter=maxiter)
         elif nnlsSolver == 'qp':
             linSolver = lambda AtA, Aty: qpnnls(AtA, Aty)
+        elif nnlsSolver == 'daqp':
+            linSolver = lambda AtA, Aty: daqpnnls(AtA, Aty)
+        elif nnlsSolver == 'scipy':
+            linSolver = lambda AtA, Aty: scipynnls(AtA, Aty)
+        else:
+            raise ValueError(f"Unknown nnlsSolver '{nnlsSolver}'. Use 'daqp', 'scipy', 'cvx', 'qp' or 'fnnls'.")
         parseResult = lambda result: result
     
     # Ensure correct formatting and shield against float-point errors
@@ -325,7 +335,7 @@ def _insertfrozen(parfit,parfrozen,frozen):
 
 
 @limit_blas_threads
-def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver='cvx', reg='auto', weights=None, verbose=0,
+def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver='scipy', reg='auto', weights=None, verbose=0,
           regparam='aic', regparamrange=None, multistart=1, regop=None, alphareopt=1e-3, extrapenalty=None, subsets=None,
           ftol=1e-8, xtol=1e-8, max_nfev=1e8, lin_tol=1e-15, lin_maxiter=1e4, noiselvl=None, lin_frozen=None, mask=None,
           nonlin_frozen=None, uq=True, modeluq=False):
@@ -420,11 +430,13 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     nnlsSolver : string, optional
         Solver used to solve a non-negative least-squares problem (if applicable):
 
-        * ``'qp'`` - Optimization of the NNLS problem using the ``quadprog`` package. Only Python <= 3.10.
-        * ``'cvx'`` - Optimization of the NNLS problem using the ``cvxopt`` package.
-        * ``'fnnls'`` - Optimization using the fast NNLS algorithm.
+        * ``'scipy'`` - Lawson–Hanson solver of ``scipy.optimize.nnls`` (see :func:`scipynnls`).
+        * ``'daqp'`` - Dual active-set solver of the optional ``daqp`` package (see :func:`daqpnnls`).
+        * ``'qp'`` - Goldfarb–Idnani dual solver of the ``quadprog`` package.
+        * ``'cvx'`` - Interior-point solver of the ``cvxopt`` package (see :func:`cvxnnls`).
+        * ``'fnnls'`` - Fast NNLS algorithm (see :func:`fnnls`).
         
-        The default is ``'cvx'``.
+        The default is ``'scipy'``.
 
     noiselvl : array_like, optional
         Noise standard deviation of the input signal(s), if not specified it is estimated automatically. 
@@ -1284,4 +1296,109 @@ def qpnnls(AtA, Atb):
             except:
                 x = lb
     return x
+#=====================================================================================
+
+#=====================================================================================
+def daqpnnls(AtA, Atb):
+    r"""
+    Non-negative least-squares (NNLS) via the DAQP package.
+
+    Solves the problem
+
+    .. math:: \min \Vert b - Ax \Vert^2 \quad \text{subject to} \quad x \geq 0
+
+    where ``AtA`` `= A^TA` and ``Atb`` `= A^Tb`, as the quadratic program
+    `\min \frac{1}{2} x^T A^TA x - (A^Tb)^T x` with simple bounds `x \geq 0`,
+    using the dual active-set solver DAQP [1]_.
+    If DAQP does not find the optimum (e.g. for a singular ``AtA``), the problem is
+    solved with :func:`scipynnls` instead.
+
+    Parameters
+    ----------
+    AtA : matrix_like
+        Matrix `A^TA`
+    Atb : array_like
+        Vector `A^Tb`
+
+    Returns
+    -------
+    x : ndarray
+        Solution vector.
+
+    References
+    ----------
+    .. [1] D. Arnström, A. Bemporad and D. Axehill (2022). A dual active-set solver for
+           embedded quadratic programming using recursive LDLᵀ updates.
+           IEEE Transactions on Automatic Control, 67(8), 4362-4369.
+    """
+    if daqp is None:
+        raise ModuleNotFoundError(
+            'The daqp package is required for this function. '
+            'Install it with "pip install daqp".')
+
+    AtA = np.ascontiguousarray(AtA, dtype=float)
+    Atb = np.ascontiguousarray(Atb, dtype=float)
+    N = len(Atb)
+    # No general constraints (A is 0×N): the N bounds apply to x directly, 0 <= x <= inf
+    x, _, exitflag, _ = daqp.solve(AtA, -Atb, np.zeros((0, N)), np.full(N, np.inf), np.zeros(N))
+    if exitflag < 1:
+        return scipynnls(AtA, Atb)
+    # Clip round-off below zero (of order 1e-24)
+    return np.maximum(x, 0)
+#=====================================================================================
+
+#=====================================================================================
+def scipynnls(AtA, Atb):
+    r"""
+    Non-negative least-squares (NNLS) via SciPy's Lawson–Hanson solver.
+
+    Solves the problem
+
+    .. math:: \min \Vert b - Ax \Vert^2 \quad \text{subject to} \quad x \geq 0
+
+    where ``AtA`` `= A^TA` and ``Atb`` `= A^Tb`. Only the normal equations are known, so the
+    problem is rewritten as the equivalent NNLS problem `\min \Vert Rx - d \Vert^2` with
+    `A^TA = R^TR` (Cholesky) and `d = R^{-T} A^Tb`, which has the same objective up to a
+    constant. This is solved with ``scipy.optimize.nnls`` (Lawson–Hanson active-set
+    algorithm [1]_).
+
+    Parameters
+    ----------
+    AtA : matrix_like
+        Matrix `A^TA`
+    Atb : array_like
+        Vector `A^Tb`
+
+    Returns
+    -------
+    x : ndarray
+        Solution vector.
+
+    References
+    ----------
+    .. [1] C. L. Lawson and R. J. Hanson (1995). Solving Least Squares Problems.
+           SIAM, Chapter 23.
+    """
+    AtA = np.asarray(AtA, dtype=float)
+    Atb = np.asarray(Atb, dtype=float)
+    # Scale to unit diagonal (x = D z, D > 0, so z >= 0 <=> x >= 0)
+    G, s = _equilibrate(AtA)
+    h = s*Atb
+    try:
+        R = scipy.linalg.cholesky(G, lower=False, check_finite=False)
+        d = scipy.linalg.solve_triangular(R, h, trans='T', check_finite=False)
+    except np.linalg.LinAlgError:
+        # Singular AtA (e.g. a zero column of A, or no regularization): use the square root of
+        # its positive eigenvalues, G = Rᵀ R with R = √Λ Vᵀ on the range of G
+        w, V = np.linalg.eigh(G)
+        keep = w > len(w)*np.finfo(float).eps*np.max(np.abs(w))
+        sqw = np.sqrt(w[keep])
+        R = sqw[:, np.newaxis]*V[:, keep].T
+        d = (V[:, keep].T@h)/sqw
+    try:
+        z = nnls(R, d, maxiter=10*len(h))[0]
+    except RuntimeError:
+        # Iteration limit reached (very rare)
+        return qpnnls(AtA, Atb)
+    return s*z
 #=====================================================================================

@@ -219,7 +219,7 @@ t = np.linspace(-0.1, 3, 100)
 r = np.linspace(2, 5, 50)
 Vmodel = dl.dipolarmodel(t, r, Bmodel=None, npathways=1)
 V = Vmodel(mod=0.3, reftime=0, P=dl.dd_gauss(r, 3.5, 0.3)) + dl.whitegaussnoise(t, 0.02, seed=1)
-dl.fit(Vmodel, V)
+dl.fit(Vmodel, V, nnlsSolver='cvx')
 print(sorted({n for threads in seen for n in threads}))
 """
     assert _run_fresh(script) == '[1]'

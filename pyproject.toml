@@ -65,6 +65,7 @@ Issues = "https://github.com/JeschkeLab/DeerLab/issues"
 test = [
     "pytest>=6.2.2",
     "pytest-benchmark>=5.0",
+    "daqp>=0.12",
 ]
 docs = [
     "furo",

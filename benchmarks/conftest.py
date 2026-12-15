@@ -22,6 +22,24 @@ noiselvl = 0.02
 seed = 1
 
 
+def pytest_addoption(parser):
+    parser.addoption('--nnls-solver', default=None,
+                     help='NNLS solver for all fits that do not set one (e.g. scipy, daqp, cvx, qp)')
+
+
+@pytest.fixture(autouse=True)
+def nnls_solver(request, monkeypatch):
+    "With --nnls-solver, pass that solver to every fit and profile analysis that does not choose one"
+    solver = request.config.getoption('--nnls-solver')
+    if solver is None:
+        return
+    for name in ('fit', 'profile_analysis'):
+        def with_solver(*args, _analysis=getattr(dl, name), **kwargs):
+            kwargs.setdefault('nnlsSolver', solver)
+            return _analysis(*args, **kwargs)
+        monkeypatch.setattr(dl, name, with_solver)
+
+
 def clear_caches():
     """
     Clear DeerLab's memoized kernels, such that each benchmark round starts cold, as a fresh script would,
