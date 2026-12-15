@@ -201,17 +201,24 @@ def selregparam(y, A, solver, method='aic', algorithm='auto', noiselvl=None,
 def _evalalpha(alpha,y,A,L,solver,selmethod,noiselvl,weights):
     "Evaluation of the selection functional at a given regularization parameter value"
 
-    # Prepare LSQ components
-    AtAreg, Aty = dl.solvers._lsqcomponents(y,A,L,alpha,weights)
+    # Prepare LSQ components: G = AᵀA and the regularized normal-equations matrix AᵀA + α²LᵀL
+    # (A weighted)
+    AtA, Aty = dl.solvers._lsqcomponents(y,A,None,alpha,weights)
+    AtAreg = AtA + alpha**2*(L.T@L)
     wA = weights[:,np.newaxis]*A
     # Solve linear LSQ problem
     P = solver(AtAreg,Aty)
 
-    # Moore-Penrose pseudoinverse (AᵀA + α²LᵀL)⁻¹Aᵀ, with the least-squares solution if the
-    # normal-equations matrix is numerically singular, e.g. for a zero column of the design matrix
-    pA = dl.solvers._solve(AtAreg, wA.T)
-    # Influence matrix
-    H = wA@pA
+    # The influence (hat) matrix H = A (AᵀA + α²LᵀL)⁻¹ Aᵀ is N×N, but has rank at most n (number of
+    # linear parameters). The criteria only need its trace, diagonal and Frobenius products, which are
+    # computed from the n×n matrices below instead, using tr(XY) = tr(YX):
+    #   Minv = (AᵀA + α²LᵀL)⁻¹, with the least-squares solution if the normal-equations matrix is
+    #          numerically singular, e.g. for a zero column of the design matrix
+    #   Z    = Minv AᵀA, so that tr(H) = tr(Z) and tr(H·H) = tr(Z·Z)
+    if selmethod in ('cv','gcv','rgcv','srgcv','aic','bic','aicc','mcl'):
+        Minv = dl.solvers._solve(AtAreg, np.eye(np.shape(A)[1]))
+        Z = Minv@AtA
+        trH = np.trace(Z)
 
     # Residual term
     residuals = weights*(A@P - y)
@@ -227,42 +234,48 @@ def _evalalpha(alpha,y,A,L,solver,selmethod,noiselvl,weights):
 
     # Cross validation (CV)
     if  selmethod =='cv': 
-        f_ = sum(abs(residuals/(np.ones(N) - np.diag(H)))**2)
+        # diag(H)ᵢ = aᵢ Minv aᵢᵀ, with aᵢ the i-th row of A
+        diagH = np.einsum('ij,ij->i', wA@Minv, wA)
+        f_ = sum(abs(residuals/(np.ones(N) - diagH))**2)
             
     # Generalized Cross Validation (GCV)
     elif  selmethod =='gcv': 
-        f_ = Residual**2/((1 - np.trace(H)/N)**2)
+        f_ = Residual**2/((1 - trH/N)**2)
             
     # Robust Generalized Cross Validation (rGCV)
     elif  selmethod =='rgcv': 
         tuning = 0.9
-        # trace(H·H), computed as the sum of H∘Hᵀ = H∘H since H is symmetric
-        f_ = Residual**2/((1 - np.trace(H)/N)**2)*(tuning + (1 - tuning)*np.sum(H*H)/N)
+        # tr(H·H) = tr(Z·Z), computed as the sum of Z∘Zᵀ
+        f_ = Residual**2/((1 - trH/N)**2)*(tuning + (1 - tuning)*np.sum(Z*Z.T)/N)
             
     # Strong Robust Generalized Cross Validation (srGCV)
     elif  selmethod =='srgcv':
         tuning = 0.8
-        f_ = Residual**2/((1 - np.trace(H)/N)**2)*(tuning + (1 - tuning)*np.trace(pA.T@pA)/N)
+        # tr(pAᵀpA) of the pseudoinverse pA = Minv Aᵀ: tr(Minv AᵀA Minv) = tr(Z·Minv)
+        f_ = Residual**2/((1 - trH/N)**2)*(tuning + (1 - tuning)*np.sum(Z*Minv.T)/N)
             
     # Akaike information criterion (AIC)
     elif  selmethod =='aic': 
         crit = 2
-        f_ = N*np.log(Residual**2/N) + crit*np.trace(H)
+        f_ = N*np.log(Residual**2/N) + crit*trH
             
     # Bayesian information criterion (BIC)
     elif  selmethod =='bic':  
         crit = np.log(N)
-        f_ = N*np.log(Residual**2/N) + crit*np.trace(H)
+        f_ = N*np.log(Residual**2/N) + crit*trH
             
     # Corrected Akaike information criterion (AICC)
     elif  selmethod =='aicc': 
-        crit = 2*N/(N-np.trace(H)-1)
-        f_ = N*np.log(Residual**2/N) + crit*np.trace(H)
+        crit = 2*N/(N-trH-1)
+        f_ = N*np.log(Residual**2/N) + crit*trH
     
     # Residual method (RM)
     elif  selmethod =='rm':
-        scale = A.T@(np.eye(np.shape(H)[0],np.shape(H)[1]) - H)
-        f_ = Residual**2/np.sqrt(np.trace(scale.T@scale))
+        # Aᵀ(I - H) = Aᵀ - (Aᵀ wA)(AᵀA + α²LᵀL)⁻¹ wAᵀ (n×N), with the unweighted Aᵀ and the weighted H.
+        # It is nearly zero at small α, so it is formed from a solve with wAᵀ (not from Minv, which loses
+        # digits there) and before taking its norm (expanding the norm into traces cancels catastrophically)
+        scale = A.T - (A.T@wA)@dl.solvers._solve(AtAreg, wA.T)
+        f_ = Residual**2/np.linalg.norm(scale)
 
     # Extrapolated Error (EE)          
     elif  selmethod =='ee': 
@@ -292,7 +305,7 @@ def _evalalpha(alpha,y,A,L,solver,selmethod,noiselvl,weights):
 
     # Mallows' C_L (MCL)
     elif  selmethod == 'mcl':  
-        f_ = Residual**2 + 2*noiselvl**2*np.trace(H) - 2*N*noiselvl**2
+        f_ = Residual**2 + 2*noiselvl**2*trH - 2*N*noiselvl**2
         
     elif selmethod == 'lr' or selmethod == 'lc':
         f_ = 0

@@ -154,6 +154,36 @@ def test_rgcv_functional(dataset, design_matrix, regularization_matrix):
     assert np.isclose(functional, reference)
 # ======================================================================
 
+@pytest.mark.parametrize('criterion', ['cv','gcv','rgcv','srgcv','aic','bic','aicc','rm','mcl'])
+def test_hat_matrix_functionals(criterion, dataset, design_matrix, regularization_matrix):
+    "Check the selection functionals computed without the hat matrix against their definitions with the N×N hat matrix"
+    from deerlab.selregparam import _evalalpha
+    y = dataset + whitegaussnoise(t,0.01,seed=1)
+    A, L, alpha, noiselvl = design_matrix, regularization_matrix, 0.05, 0.01
+    weights = np.linspace(0.5,2,len(y))
+    wA = weights[:,np.newaxis]*A
+    solver = lambda AtA, Aty: np.linalg.solve(AtA, Aty)
+    pA = np.linalg.inv(wA.T@wA + alpha**2*L.T@L)@wA.T
+    H = wA@pA
+    N = len(y)
+    res = weights*(A@pA@(weights*y) - y)
+    RSS, trH = np.sum(res**2), np.trace(H)
+    reference = {
+        'cv': np.sum((res/(1 - np.diag(H)))**2),
+        'gcv': RSS/(1 - trH/N)**2,
+        'rgcv': RSS/(1 - trH/N)**2*(0.9 + 0.1*np.trace(H@H)/N),
+        'srgcv': RSS/(1 - trH/N)**2*(0.8 + 0.2*np.trace(pA.T@pA)/N),
+        'aic': N*np.log(RSS/N) + 2*trH,
+        'bic': N*np.log(RSS/N) + np.log(N)*trH,
+        'aicc': N*np.log(RSS/N) + 2*N/(N - trH - 1)*trH,
+        'rm': RSS/np.linalg.norm(A.T@(np.eye(N) - H)),
+        'mcl': RSS + 2*noiselvl**2*trH - 2*N*noiselvl**2,
+    }[criterion]
+
+    functional = _evalalpha(alpha, y, A, L, solver, criterion, noiselvl, weights)[0]
+    assert np.isclose(functional, reference, rtol=1e-8)
+# ======================================================================
+
 def test_gml_functional():
     "Check the GML functional against the analytical eigenvalues of I - H"
     from deerlab.selregparam import _evalalpha
