@@ -1,59 +1,52 @@
 # blasthreads.py - Control of the BLAS thread pool
 
-# DeerLab uses openBLAS for linear algebra. 
-# OpenBLAS is multithreaded and starts one thread per logical core by default. 
-# For the small matrices used in DeerLab, this is slower than using a few threads, so 
-# DeerLab limits the number of BLAS threads for its analysis entry points (fit, snlls, bootstrap_analysis, profile_analysis) 
-# and restores the previous setting on exit.
-# The number of threads can be set with ``set_num_threads`` and queried with ``get_num_threads``.
-
 import threading
 from functools import wraps, partial
 from contextlib import contextmanager
 
-from joblib import cpu_count, effective_n_jobs
-from threadpoolctl import threadpool_limits
+from threadpoolctl import ThreadpoolController, OpenBLASController
 
-# Default cap on the number of BLAS threads. One thread was fastest for typical DeerLab
-# problems with OpenBLAS on Intel/Windows; only large problems (e.g. 1500 time points,
-# 400 distances) gained from more. After major changes this should be reprofiled.
-_DEFAULT_MAX_THREADS = 1
+# Maximum number of BLAS threads, 1 by default
+_num_threads = 1
 
-_AUTO = 'auto'
-_num_threads = _AUTO
+_lock = threading.Lock()
+_active = 0
+_limiter = None
 
-# Nesting depth of the entry points in the current thread, so that only the
-# outermost one sets the limit (e.g. fit calling snlls and bootstrap_analysis)
-_state = threading.local()
-
-def set_num_threads(n='auto'):
+def set_num_threads(n=1):
     r"""
     Set the number of BLAS threads used by DeerLab's analysis functions.
 
     ``fit``, ``snlls``, ``bootstrap_analysis`` and ``profile_analysis`` limit the number of
     threads of the BLAS library (e.g. OpenBLAS or MKL) while they run, and restore the
-    previous setting when they return. Parallel workers (``cores>1`` or ``bootcores>1``)
-    share the threads between them to avoid oversubscribing the CPU.
+    previous setting when they return.
 
     Parameters
     ----------
-    n : int, ``'auto'`` or None, optional
-        Maximum number of BLAS threads.
-
-        * ``'auto'`` : Use 1 thread (default). DeerLab's matrices are small, and more
-          BLAS threads slow them down. Large problems can gain from a few more threads.
-        * int : Use at most ``n`` threads.
-        * ``None`` : Leave the BLAS thread settings untouched, e.g. to manage them yourself.
+    n : int or None, optional
+        Maximum number of BLAS threads. The default is 1: DeerLab's matrices are small, and
+        more BLAS threads slow them down. Large problems can gain from a few more threads.
+        ``None`` leaves the BLAS thread settings untouched, e.g. to manage them yourself.
 
     Notes
     -----
+    DeerLab only lowers the number of BLAS threads, and never raises it above the current
+    setting. A lower number set through environment variables (e.g. ``OMP_NUM_THREADS``) or
+    ``threadpoolctl`` is kept.
+
+    The BLAS thread setting applies to the whole process. When analysis functions run at the
+    same time in several threads, the first one to start sets the limit and the last one to
+    return restores the previous setting.
+
+    Parallel workers (``cores>1`` or ``bootcores>1``) use the same setting. They never use more
+    threads than joblib gives each worker (the number of cores divided by the number of workers).
+
     This has no effect when the BLAS library does not expose its thread pool, as with
     Apple Accelerate on macOS.
     """
     global _num_threads
-    if n is not None and n != _AUTO:
-        if isinstance(n, bool) or not isinstance(n, int) or n < 1:
-            raise ValueError("The number of threads must be a positive integer, 'auto' or None.")
+    if n is not None and (isinstance(n, bool) or not isinstance(n, int) or n < 1):
+        raise ValueError("The number of threads must be a positive integer or None.")
     _num_threads = n
 
 
@@ -66,35 +59,47 @@ def get_num_threads():
     n : int or None
         Maximum number of BLAS threads, or ``None`` if DeerLab leaves the BLAS thread settings untouched.
     """
-    if _num_threads is None:
-        return None
-    if _num_threads == _AUTO:
-        return _DEFAULT_MAX_THREADS
     return _num_threads
 
 
-def _worker_num_threads(n_jobs):
-    """BLAS threads for each of ``n_jobs`` parallel workers, or None to leave them untouched."""
-    nthreads = get_num_threads()
-    if nthreads is None:
-        return None
-    n_jobs = effective_n_jobs(n_jobs)
-    return max(1, min(nthreads, cpu_count(only_physical_cores=True)//n_jobs))
+def _release_openblas():
+    """Let any Python thread change OpenBLAS's thread count.
+
+    threadpoolctl lets only one Python thread (the first to change it) control OpenBLAS's
+    process-wide thread pool, and ignores the others while it is alive. The entry point
+    that sets the limit and the one that restores it can run in different threads.
+    """
+    OpenBLASController.clear_controlling_thread(force=True)
+
+
+def _lower_blas_threads(nthreads):
+    """Limit the BLAS threads to ``nthreads``, but never raise the current count.
+    Returns the threadpoolctl limiter, whose ``restore_original_limits()`` undoes the limit."""
+    blas = ThreadpoolController().select(user_api='blas')
+    current = [lib['num_threads'] for lib in blas.info()]
+    return blas.limit(limits=min([nthreads, *current]), user_api='blas')
 
 
 @contextmanager
 def _blas_thread_limit(nthreads):
-    """Limit the BLAS threads to ``nthreads`` unless an enclosing entry point already did."""
-    depth = getattr(_state, 'depth', 0)
-    if depth > 0 or nthreads is None:
-        yield
-        return
-    _state.depth = depth + 1
+    """Limit the BLAS threads to ``nthreads`` unless another running entry point already did."""
+    global _active, _limiter
+    with _lock:
+        if _active == 0 and nthreads is not None:
+            _release_openblas()
+            _limiter = _lower_blas_threads(nthreads)
+            _release_openblas()
+        _active += 1
     try:
-        with threadpool_limits(limits=nthreads, user_api='blas'):
-            yield
+        yield
     finally:
-        _state.depth = depth
+        with _lock:
+            _active -= 1
+            if _active == 0 and _limiter is not None:
+                _release_openblas()
+                _limiter.restore_original_limits()
+                _release_openblas()
+                _limiter = None
 
 
 def limit_blas_threads(func):
@@ -106,23 +111,13 @@ def limit_blas_threads(func):
     return wrapper
 
 
-def _run_worker(func, nthreads, *args, **kwargs):
-    # Runs in a separate process, where no enclosing limit is active
-    with threadpool_limits(limits=nthreads, user_api='blas'):
-        depth = getattr(_state, 'depth', 0)
-        _state.depth = depth + 1
-        try:
-            return func(*args, **kwargs)
-        finally:
-            _state.depth = depth
+def _run_with_setting(setting, func, *args, **kwargs):
+    # joblib worker processes start with the default setting
+    set_num_threads(setting)
+    return func(*args, **kwargs)
 
 
-def parallel_worker(func, n_jobs):
-    """Wrap a function run by ``n_jobs`` parallel workers to share the BLAS threads between them."""
-    if effective_n_jobs(n_jobs) <= 1:
-        return func
-    nthreads = _worker_num_threads(n_jobs)
-    if nthreads is None:
-        return func
+def with_caller_setting(func):
+    """Wrap a task for a joblib worker so that it runs with the caller's thread setting."""
     # A partial of a module-level function, so that it pickles by reference
-    return partial(_run_worker, func, nthreads)
+    return partial(_run_with_setting, _num_threads, func)

@@ -1,5 +1,5 @@
 import numpy as np
-from deerlab.utils import Jacobian, nearest_psd
+from deerlab.utils import Jacobian, nearest_psd, _psd_factor
 from scipy.stats import norm, chi2
 from scipy.signal import fftconvolve
 from scipy.linalg import block_diag
@@ -166,7 +166,7 @@ class UQResult:
         if uqtype=='moment':
             self.mean = parfit
             self.median = parfit
-            self.std = np.sqrt(np.diag(covmat))
+            # The covariance is held either dense or as factors (see _from_covfactor)
             self.covmat = covmat
 
         # Profile-based CI specific fields
@@ -207,6 +207,60 @@ class UQResult:
     #--------------------------------------------------------------------------------
 
 
+    # Factored covariances
+    #--------------------------------------------------------------------------------
+    @classmethod
+    def _from_covfactor(cls,mean,covfactor,lb=None,ub=None,covfactor_imag=None):
+        """
+        (Private) Moment-based uncertainty with covariance ``covfactor@covfactor.T``.
+
+        Propagated covariances have rank at most the number of fitted parameters, so they are
+        kept as factors with one column per parameter. The standard deviations come from the
+        factors, and the dense covariance matrix is only built if ``covmat`` is accessed.
+        For complex-valued means, ``covfactor`` and ``covfactor_imag`` are the factors of the
+        covariances of the real and imaginary parts, stored as ``covmat = Cre + 1j*Cim``.
+        """
+        uq = cls('moment',mean,None,lb,ub)
+        uq._covfactor = covfactor
+        uq._covfactor_imag = covfactor_imag
+        var = np.sum(covfactor**2,axis=1)
+        if covfactor_imag is not None:
+            var = var + 1j*np.sum(covfactor_imag**2,axis=1)
+        uq.std = np.sqrt(var)
+        return uq
+
+    @property
+    def covmat(self):
+        """
+        Covariance matrix. If it was built from the covariance factors, it is read-only: assign
+        a new matrix instead of editing it in place.
+        """
+        if self._covmat is None and self._covfactor is not None:
+            covmat = self._covfactor@self._covfactor.T
+            if self._covfactor_imag is not None:
+                covmat = covmat + 1j*self._covfactor_imag@self._covfactor_imag.T
+            # In-place edits would not reach the factors, which std, ci and propagate use
+            covmat.flags.writeable = False
+            self._covmat = covmat
+        return self._covmat
+
+    @covmat.setter
+    def covmat(self,covmat):
+        # A new matrix replaces the factors and the standard deviations derived from them
+        self._covmat = covmat
+        self._covfactor = None
+        self._covfactor_imag = None
+        if self.type=='moment' and covmat is not None:
+            self.std = np.sqrt(np.diag(covmat))
+
+    def _real_covfactor(self):
+        "Factor of the real covariance matrix: the stored one, or else computed from the dense matrix"
+        if self._covfactor is not None:
+            return self._covfactor
+        return _psd_factor(np.asarray(self._covmat,dtype=float))
+    #--------------------------------------------------------------------------------
+
+
     # Combination of multiple uncertainties
     #--------------------------------------------------------------------------------
     def join(self,*args):
@@ -234,36 +288,31 @@ class UQResult:
             If any of the input objects is not a :ref:`UQResult` instance or if the types 
             of the input objects do not match.
         TypeError
-            If an attempt is made to join an instance of :ref:`UQResult` with type ``'void'``.
+            If an attempt is made to join an instance of :ref:`UQResult` with type ``'void'`` or ``'profile'``.
         """
-        newargs = []
-        if self.type=='moment':
-            # Original metadata
-            newargs.append(self.mean)
-            newargs.append(self.covmat)
-            newargs.append(self.lb)
-            newargs.append(self.ub)
-        elif self.type=='bootstrap':
-            newargs.append(self.samples)
-            
+        uqs = [self, *args]
         for uq in args:
             if not isinstance(uq, UQResult):
                 raise TypeError('Only UQResult objects can be joined.')
             if uq.type!=self.type:
                 raise TypeError(f'A UQResult of type ({uq.type}) and another of type ({self.type}) cannot be joined.')
-            if uq.type=='void':
-                raise TypeError('Void UQResults cannot be joined.')
-            # Concatenate metadata of external UQResult objects
-            if self.type=='moment':
-                newargs[0] = np.concatenate([newargs[0], uq.mean])
-                newargs[1] = block_diag(newargs[1], uq.covmat)
-                newargs[2] = np.concatenate([newargs[2], uq.__lb])
-                newargs[3] = np.concatenate([newargs[3], uq.__ub])
-            elif self.type=='bootstrap':
-                newargs[0] = np.concatenate([newargs[0],uq.samples],axis=1) 
-                
-        # Return new UQResult object with combined information    
-        return UQResult(self.type,*newargs) 
+        if self.type=='void':
+            raise TypeError('Void UQResults cannot be joined.')
+        if self.type=='profile':
+            raise TypeError('Profile-based UQResults cannot be joined.')
+
+        if self.type=='bootstrap':
+            return UQResult('bootstrap',np.concatenate([uq.samples for uq in uqs],axis=1))
+
+        # Moment-based: independent parameter sets have a block-diagonal covariance
+        mean = np.concatenate([uq.mean for uq in uqs])
+        lb = np.concatenate([uq.lb for uq in uqs])
+        ub = np.concatenate([uq.ub for uq in uqs])
+        real = all(uq._covfactor_imag is None and not np.iscomplexobj(uq._covmat) for uq in uqs)
+        if real:
+            # Join the factors, without building the dense matrices
+            return UQResult._from_covfactor(mean,block_diag(*[uq._real_covfactor() for uq in uqs]),lb,ub)
+        return UQResult('moment',mean,block_diag(*[uq.covmat for uq in uqs]),lb,ub)
     #--------------------------------------------------------------------------------
 
 
@@ -296,7 +345,7 @@ class UQResult:
 
         if self.type == 'moment':
             # Generate Gaussian distribution based on covariance matrix
-            sig = np.sqrt(self.covmat[n,n])
+            sig = self.std[n]
             xmean = self.mean[n]
             x = np.linspace(xmean-4*sig,xmean+4*sig,500)
             pdf = 1/sig/np.sqrt(2*np.pi)*np.exp(-((x-xmean)/sig)**2/2)
@@ -475,7 +524,7 @@ class UQResult:
         if self.type=='moment':
             # Compute moment-based confidence intervals
             # Clip at specified box boundaries
-            standardError = norm.ppf(p)*np.sqrt(np.diag(self.covmat))
+            standardError = norm.ppf(p)*self.std
             confint[:,0] = np.maximum(self.lb, self.mean.real - standardError)
             confint[:,1] = np.minimum(self.ub, self.mean.real + standardError)
             if iscomplex:
@@ -600,17 +649,26 @@ class UQResult:
             modelfit = np.maximum(modelfit,lb)
             modelfit = np.minimum(modelfit,ub)
 
-            # Error progation
-            modelcovmat = nearest_psd(J@self.covmat@J.T)
+            if self._covfactor_imag is not None or np.iscomplexobj(self._covmat):
+                # Complex parameter covariance: no real factor, propagate the dense matrix
+                modelcovmat = nearest_psd(J@self.covmat@J.T)
+                if iscomplex:
+                    N = modelcovmat.shape[0]
+                    Nreal = np.arange(0,N/2).astype(int)
+                    Nimag = np.arange(N/2,N).astype(int)
+                    modelcovmat = modelcovmat[np.ix_(Nreal,Nreal)] + 1j* modelcovmat[np.ix_(Nimag,Nimag)]
+                return UQResult('moment',modelfit,modelcovmat,lb,ub)
+
+            # Error propagation, J C Jᵀ = (J F)(J F)ᵀ: the factor of the model covariance is J F
+            modelfactor = J@self._real_covfactor()
 
             if iscomplex:
-                N = modelcovmat.shape[0]
-                Nreal = np.arange(0,N/2).astype(int)
-                Nimag = np.arange(N/2,N).astype(int)
-                modelcovmat = modelcovmat[np.ix_(Nreal,Nreal)] + 1j* modelcovmat[np.ix_(Nimag,Nimag)]
+                # Rows of J are [real; imaginary] parts of the model
+                N = modelfactor.shape[0]//2
+                return UQResult._from_covfactor(modelfit,modelfactor[:N],lb,ub,covfactor_imag=modelfactor[N:])
 
             # Construct new uncertainty object
-            return  UQResult('moment',modelfit,modelcovmat,lb,ub)
+            return UQResult._from_covfactor(modelfit,modelfactor,lb,ub)
 
         elif self.type=='bootstrap':
 

@@ -2,6 +2,7 @@
 
 import numpy as np 
 import scipy.optimize as opt
+import scipy.linalg
 import math as m
 import deerlab as dl
 
@@ -206,8 +207,9 @@ def _evalalpha(alpha,y,A,L,solver,selmethod,noiselvl,weights):
     # Solve linear LSQ problem
     P = solver(AtAreg,Aty)
 
-    # Moore-PeNose pseudoinverse
-    pA = np.linalg.inv(AtAreg)@wA.T
+    # Moore-Penrose pseudoinverse (AᵀA + α²LᵀL)⁻¹Aᵀ, with the least-squares solution if the
+    # normal-equations matrix is numerically singular, e.g. for a zero column of the design matrix
+    pA = dl.solvers._solve(AtAreg, wA.T)
     # Influence matrix
     H = wA@pA
 
@@ -234,7 +236,8 @@ def _evalalpha(alpha,y,A,L,solver,selmethod,noiselvl,weights):
     # Robust Generalized Cross Validation (rGCV)
     elif  selmethod =='rgcv': 
         tuning = 0.9
-        f_ = Residual**2/((1 - np.trace(H)/N)**2)*(tuning + (1 - tuning)*np.trace(H**2)/N)
+        # trace(H·H), computed as the sum of H∘Hᵀ = H∘H since H is symmetric
+        f_ = Residual**2/((1 - np.trace(H)/N)**2)*(tuning + (1 - tuning)*np.sum(H*H)/N)
             
     # Strong Robust Generalized Cross Validation (srGCV)
     elif  selmethod =='srgcv':
@@ -278,10 +281,14 @@ def _evalalpha(alpha,y,A,L,solver,selmethod,noiselvl,weights):
     # Generalized Maximum Likelihood (GML)
     elif  selmethod == 'gml': 
         Treshold = 1e-9
-        eigs,_ = np.linalg.eig(np.eye(np.shape(H)[0],np.shape(H)[1]) - H)
-        eigs[eigs < Treshold] = 0
-        nzeigs = np.real(eigs[eigs!=0])
-        f_ = y.T@(-residuals)/np.prod(nzeigs)**(1/len(nzeigs))
+        # Eigenvalues of I - H, with H = wA (AᵀA + α²LᵀL)⁻¹ wAᵀ of rank at most n (number of linear parameters).
+        # H has the n eigenvalues λ of AᵀA v = λ (AᵀA + α²LᵀL) v, and N - n zeros. The eigenvalues 1 - λ of I - H
+        # are computed directly as those of α²LᵀL v = μ (AᵀA + α²LᵀL) v, which keeps the null space of L at μ = 0.
+        mu = np.sort(scipy.linalg.eigh(alpha**2*L.T@L, AtAreg, eigvals_only=True))[:min(N,np.shape(A)[1])]
+        eigs = np.concatenate([mu, np.ones(N - len(mu))])
+        nzeigs = eigs[eigs >= Treshold]
+        # Geometric mean of the non-zero eigenvalues
+        f_ = y.T@(-residuals)/np.exp(np.mean(np.log(nzeigs)))
 
     # Mallows' C_L (MCL)
     elif  selmethod == 'mcl':  

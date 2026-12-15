@@ -4,14 +4,30 @@
 from dataclasses import dataclass
 import numpy as np
 import scipy.linalg
-from scipy.optimize import least_squares, lsq_linear
+from scipy.optimize import least_squares, lsq_linear, nnls
 # DeerLab dependencies
 import deerlab as dl
 from deerlab.classes import UQResult
 from deerlab.fitresult import FitResult
-from deerlab.utils import multistarts, hccm, parse_multidatasets, goodness_of_fit, Jacobian
 from deerlab.blasthreads import limit_blas_threads
-import time 
+from deerlab.utils import multistarts, _hccm_factor, parse_multidatasets, goodness_of_fit, Jacobian
+import time
+
+# Optional NNLS solver packages. cvxopt bundles its own BLAS library (e.g. OpenBLAS on Windows):
+# importing it here, with deerlab, loads that library before any fit limits the BLAS threads,
+# so that the limit also applies to it from the first fit on.
+try:
+    import cvxopt as cvx
+except ImportError:
+    cvx = None
+try:
+    from quadprog import solve_qp
+except ImportError:
+    solve_qp = None
+try:
+    import daqp
+except ImportError:
+    daqp = None
 
 
 def timestamp():
@@ -118,6 +134,44 @@ def _lsqcomponents(V, K, L=None, alpha=0, weights=None):
 
 
 # ===========================================================================================
+def _equilibrate(M):
+    """
+    Scale the normal-equations matrix M = AᵀA (+ α²LᵀL) to unit diagonal: returns D M D and the scaling d,
+    with D = diag(d). This is the matrix of the problem with unit-norm columns of A, so its condition
+    number does not depend on the units of the linear parameters.
+    """
+    d = np.sqrt(np.abs(np.diag(M)))
+    d[d==0] = 1 # A zero column stays zero (and singular)
+    d = 1/d
+    return d[:,np.newaxis]*M*d, d
+# ===========================================================================================
+
+# ===========================================================================================
+def _solve(M, b):
+    """
+    Solve the normal equations M x = b (b a vector or a matrix of right-hand sides).
+
+    M = AᵀA (+ α²LᵀL) is symmetric positive semi-definite. It is scaled to unit diagonal (D M D) and
+    Cholesky-factorized. If it is numerically singular, i.e. not positive definite or with a reciprocal
+    condition number of D M D (LAPACK pocon) below the machine precision, the least-squares (minimum-norm)
+    solution is returned instead, e.g. for a zero column of the design matrix.
+    NaN or inf values in M propagate to x, so that the optimizer can step back from them.
+    """
+    if not np.all(np.isfinite(M)) or np.iscomplexobj(M):
+        return np.linalg.solve(M, b)
+    Ms, d = _equilibrate(M)
+    D = d if np.ndim(b)==1 else d[:,np.newaxis]
+    potrf, pocon, potrs = scipy.linalg.lapack.get_lapack_funcs(('potrf','pocon','potrs'), (Ms,))
+    c, info = potrf(Ms, lower=False, clean=False)
+    if info==0:
+        rcond, _ = pocon(c, np.linalg.norm(Ms, 1))
+    if info!=0 or not rcond >= np.finfo(float).eps:
+        return D*np.linalg.lstsq(Ms, D*b, rcond=None)[0]
+    x, _ = potrs(c, np.asfortranarray(D*b))
+    return D*x
+# ===========================================================================================
+
+# ===========================================================================================
 def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
     """
     Preparation of linear least-squares 
@@ -147,13 +201,16 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
     if L is None and includeRegularization: 
         d = np.minimum(2,len(axis))
         L = dl.regoperator(axis,d)
+    # An operator without rows (e.g. the default one for fewer than three linear parameters) penalizes nothing
+    if includeRegularization and np.shape(L)[0]==0:
+        includeRegularization, L = False, None
 
 
     # Prepare the linear solver
     # ----------------------------------------------------------
     if not linearConstrained:
         # Unconstrained linear LSQ
-        linSolver = np.linalg.solve
+        linSolver = _solve
         parseResult = lambda result: result
 
     elif linearConstrained and not nonNegativeOnly:
@@ -169,6 +226,12 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
             linSolver = lambda AtA, Aty: cvxnnls(AtA, Aty, tol=tol, maxiter=maxiter)
         elif nnlsSolver == 'qp':
             linSolver = lambda AtA, Aty: qpnnls(AtA, Aty)
+        elif nnlsSolver == 'daqp':
+            linSolver = lambda AtA, Aty: daqpnnls(AtA, Aty)
+        elif nnlsSolver == 'scipy':
+            linSolver = lambda AtA, Aty: scipynnls(AtA, Aty)
+        else:
+            raise ValueError(f"Unknown nnlsSolver '{nnlsSolver}'. Use 'daqp', 'scipy', 'cvx', 'qp' or 'fnnls'.")
         parseResult = lambda result: result
     
     # Ensure correct formatting and shield against float-point errors
@@ -238,16 +301,6 @@ def _penalty_augmentation(alpha,L,P,type):
 # ===========================================================================================
 
 # ===========================================================================================
-def _solve_spd(M, B):
-    "Solve M X = B for a symmetric positive (semi)definite matrix M"
-    try:
-        return scipy.linalg.cho_solve(scipy.linalg.cho_factor(M), B)
-    except np.linalg.LinAlgError:
-        # Numerically singular: least-squares solution
-        return np.linalg.lstsq(M, B, rcond=None)[0]
-# ===========================================================================================
-
-# ===========================================================================================
 def _unfrozen_subset(param,frozen,parfrozen):
     param,frozen,parfrozen = np.atleast_1d(param,frozen,parfrozen)
     param = param.tolist()
@@ -283,7 +336,7 @@ def _insertfrozen(parfit,parfrozen,frozen):
 
 
 @limit_blas_threads
-def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver='cvx', reg='auto', weights=None, verbose=0,
+def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver='scipy', reg='auto', weights=None, verbose=0,
           regparam='aic', regparamrange=None, multistart=1, regop=None, alphareopt=1e-3, extrapenalty=None, subsets=None,
           ftol=1e-8, xtol=1e-8, max_nfev=1e8, lin_tol=1e-15, lin_maxiter=1e4, noiselvl=None, lin_frozen=None, mask=None,
           nonlin_frozen=None, uq=True, modeluq=False):
@@ -330,11 +383,12 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     reg : boolean or string, optional
         Determines the use of regularization on the solution of the linear problem.
         
-        * ``'auto'`` - Automatic decision based con the condition number of the non-linear model ``Amodel``.
+        * ``'auto'`` - Automatic decision based on the condition number of the non-linear model ``Amodel``.
         * ``True`` - Forces regularization regardless of the condition number
         * ``False`` - Disables regularization regardless of the condition number
         
-        The default is ``'auto'``.
+        The default is ``'auto'``. A regularization operator without rows (e.g. the default one for fewer
+        than three linear parameters) penalizes nothing, so there is then no regularization.
 
     regparam : string or float scalar, optional
         Method for the automatic selection of the optimal regularization parameter:
@@ -377,11 +431,13 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     nnlsSolver : string, optional
         Solver used to solve a non-negative least-squares problem (if applicable):
 
-        * ``'qp'`` - Optimization of the NNLS problem using the ``quadprog`` package. Only Python <= 3.10.
-        * ``'cvx'`` - Optimization of the NNLS problem using the ``cvxopt`` package.
-        * ``'fnnls'`` - Optimization using the fast NNLS algorithm.
+        * ``'scipy'`` - Lawson–Hanson solver of ``scipy.optimize.nnls`` (see :func:`scipynnls`).
+        * ``'daqp'`` - Dual active-set solver of the optional ``daqp`` package (see :func:`daqpnnls`).
+        * ``'qp'`` - Goldfarb–Idnani dual solver of the ``quadprog`` package.
+        * ``'cvx'`` - Interior-point solver of the ``cvxopt`` package (see :func:`cvxnnls`).
+        * ``'fnnls'`` - Fast NNLS algorithm (see :func:`fnnls`).
         
-        The default is ``'cvx'``.
+        The default is ``'scipy'``.
 
     noiselvl : array_like, optional
         Noise standard deviation of the input signal(s), if not specified it is estimated automatically. 
@@ -561,7 +617,7 @@ class SNLLSProblem:
     """
 
     @limit_blas_threads
-    def __init__(self, y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver='cvx', reg='auto',
+    def __init__(self, y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver='scipy', reg='auto',
                  weights=None, verbose=0, regparam='aic', regparamrange=None, multistart=1, regop=None,
                  alphareopt=1e-3, extrapenalty=None, subsets=None, ftol=1e-8, xtol=1e-8, max_nfev=1e8,
                  lin_tol=1e-15, lin_maxiter=1e4, noiselvl=None, lin_frozen=None, mask=None, nonlin_frozen=None,
@@ -922,8 +978,8 @@ class SNLLSProblem:
                     res = np.concatenate((res,penres))
 
             if includeRegularization:
-                # Augmented residual
-                res_reg = _penalty_augmentation(alpha, L, xfit,'residual')
+                # Augmented residual (L acts on the unfrozen linear parameters only)
+                res_reg = _penalty_augmentation(alpha, L, xfit[~lin_frozen],'residual')
                 res = np.concatenate((res,res_reg))
 
             return res
@@ -985,7 +1041,7 @@ class SNLLSProblem:
                 AtA = AtA + alpha**2*LF.T@LF
             # Both terms are At_F times the solution of an n_F-by-n_F system: At_F (C1 - C2) with
             # C1 = (At_F^T At_F)^-1 At_F^T [D; 0] and C2 = (At_F^T At_F)^-1 V
-            C = _solve_spd(AtA, Aw.T@D + V)
+            C = _solve(AtA, Aw.T@D + V)
             J = D - Aw@C
             if includeRegularization:
                 J = np.concatenate((J, -alpha*LF@C))
@@ -1094,38 +1150,58 @@ class SNLLSProblem:
                 return uq_subset
             #-----------------------------------------------------------------------------
 
-            # Jacobian (non-linear part)
-            Jnonlin = Jacobian(_ResidualsFcn,nonlinfit,lb,ub)
-            # Jacobian (linear part)
-            scale = np.trapezoid(linfit,np.arange(Nlin))
-            Jlin = (weights[:,np.newaxis]*Amodel(nonlinfit))[mask,:]
+            def residuals_fixedlin(pnonlin):
+                "Residual vector as a function of all non-linear parameters, at the fitted linear parameters"
+                res = (weights*(_Amodel(pnonlin)@linfit - y))[mask]
+                if includeExtrapenalty:
+                    for penalty in extrapenalty_:
+                        res = np.concatenate((res,np.atleast_1d(penalty(pnonlin,linfit))))
+                if includeRegularization:
+                    res = np.concatenate((res,_penalty_augmentation(alpha, L, linfit[~lin_frozen],'residual')))
+                return res
+
+            # Jacobian (non-linear part), at fixed linear parameters. The Gauss-Newton covariance from
+            # J = [∂r/∂θ, ∂r/∂x] is then that of (θ,x). The Jacobian of the variable-projection residual,
+            # with x re-solved at each θ, would give the covariance of (θ, x - (dx/dθ)θ) instead.
+            Jnonlin = Jacobian(residuals_fixedlin,nonlinfit,lb,ub)
+            # Jacobian (linear part). A single linear parameter has no trapezoid area, so its magnitude is used instead.
+            scale = np.trapezoid(linfit,np.arange(Nlin)) if Nlin>1 else np.sum(np.abs(linfit))
+            if scale==0 or not np.isfinite(scale):
+                scale = 1
+            Jlin = (weights[:,np.newaxis]*_Amodel(nonlinfit))[mask,:]
             if includeExtrapenalty:
-                for penalty in extrapenalty:
+                for penalty in extrapenalty_:
                     Jlin = np.concatenate((Jlin, Jacobian(lambda plin: penalty(nonlinfit,plin),linfit,lbl,ubl)))
             if includeRegularization:
-                Jlin = np.concatenate((Jlin, _penalty_augmentation(alpha, L, linfit,'Jacobian')))
+                # L acts on the unfrozen linear parameters only
+                Jreg = np.zeros((np.shape(L)[0],Nlin))
+                Jreg[:,~lin_frozen] = alpha*L
+                Jlin = np.concatenate((Jlin, Jreg))
             Jlin *= scale
             # Full Jacobian
             J = np.concatenate((Jnonlin,Jlin),axis=1)
+            # Frozen parameters are not fitted: zero columns leave them out of the covariance of the others
+            frozen = np.concatenate([nonlin_frozen,lin_frozen])
+            J[:,frozen] = 0
 
-            # Calculate the heteroscedasticity consistent covariance matrix
-            covmatrix = hccm(J, res)
+            # Factor F of the heteroscedasticity consistent covariance matrix C = F Fᵀ
+            covfactor = _hccm_factor(J, res)
 
             # Get combined parameter sets and boundaries
             parfit = np.concatenate((nonlinfit, linfit))
             lbs = np.concatenate((lb, lbl))
             ubs = np.concatenate((ub, ubl))
 
-            # Account for scale of linear parameters since covariance matrix is scale invariant
-            covmatrix[np.ix_(lin_subset,lin_subset)] *= scale**2
+            # The linear columns of J were multiplied by scale, i.e. F holds the covariance of
+            # linfit/scale: scaling their rows by scale scales the linear block by scale² and
+            # the non-linear/linear cross-covariances by scale
+            covfactor[lin_subset,:] *= scale
 
-            # Set rows/columns corresponding to frozen parameters to zero
-            frozen = np.concatenate([nonlin_frozen,lin_frozen])
-            covmatrix[frozen,:] = 0
-            covmatrix[:,frozen] = 0
+            # Frozen parameters have no uncertainty: zero rows give zero rows and columns of C
+            covfactor[frozen,:] = 0
 
             # Construct the uncertainty quantification object
-            paramuq = UQResult('moment', parfit, covmatrix, lbs, ubs)
+            paramuq = UQResult._from_covfactor(parfit, covfactor, lbs, ubs)
 
             # Split the uncertainty quantification of nonlinear/linear parts
             paramuq_nonlin = uq_subset(paramuq,nonlin_subset,lb,ub)
@@ -1396,7 +1472,10 @@ def cvxnnls(AtA, Atb, tol=None, maxiter=None,x0=None):
         Global analysis of complex PELDOR time traces
 
     """
-    import cvxopt as cvx
+    if cvx is None:
+        raise ModuleNotFoundError(
+            'The cvxopt package is required for this function. '
+            'Install it with "pip install cvxopt".')
 
     N = np.shape(AtA)[1]
     if tol is None:
@@ -1458,14 +1537,11 @@ def qpnnls(AtA, Atb):
 
     """
 
-    try:
-        from quadprog import solve_qp
-    except ModuleNotFoundError:
+    if solve_qp is None:
         raise ModuleNotFoundError(
-            'The quadprog package is required for this function.'+
+            'The quadprog package is required for this function. '
             'Install it with "pip install quadprog".')
-    
-    
+
     N = np.shape(AtA)[1]
     I = np.eye(N)
     lb = np.zeros(N)
@@ -1484,4 +1560,109 @@ def qpnnls(AtA, Atb):
             except:
                 x = lb
     return x
+#=====================================================================================
+
+#=====================================================================================
+def daqpnnls(AtA, Atb):
+    r"""
+    Non-negative least-squares (NNLS) via the DAQP package.
+
+    Solves the problem
+
+    .. math:: \min \Vert b - Ax \Vert^2 \quad \text{subject to} \quad x \geq 0
+
+    where ``AtA`` `= A^TA` and ``Atb`` `= A^Tb`, as the quadratic program
+    `\min \frac{1}{2} x^T A^TA x - (A^Tb)^T x` with simple bounds `x \geq 0`,
+    using the dual active-set solver DAQP [1]_.
+    If DAQP does not find the optimum (e.g. for a singular ``AtA``), the problem is
+    solved with :func:`scipynnls` instead.
+
+    Parameters
+    ----------
+    AtA : matrix_like
+        Matrix `A^TA`
+    Atb : array_like
+        Vector `A^Tb`
+
+    Returns
+    -------
+    x : ndarray
+        Solution vector.
+
+    References
+    ----------
+    .. [1] D. Arnström, A. Bemporad and D. Axehill (2022). A dual active-set solver for
+           embedded quadratic programming using recursive LDLᵀ updates.
+           IEEE Transactions on Automatic Control, 67(8), 4362-4369.
+    """
+    if daqp is None:
+        raise ModuleNotFoundError(
+            'The daqp package is required for this function. '
+            'Install it with "pip install daqp".')
+
+    AtA = np.ascontiguousarray(AtA, dtype=float)
+    Atb = np.ascontiguousarray(Atb, dtype=float)
+    N = len(Atb)
+    # No general constraints (A is 0×N): the N bounds apply to x directly, 0 <= x <= inf
+    x, _, exitflag, _ = daqp.solve(AtA, -Atb, np.zeros((0, N)), np.full(N, np.inf), np.zeros(N))
+    if exitflag < 1:
+        return scipynnls(AtA, Atb)
+    # Clip round-off below zero (of order 1e-24)
+    return np.maximum(x, 0)
+#=====================================================================================
+
+#=====================================================================================
+def scipynnls(AtA, Atb):
+    r"""
+    Non-negative least-squares (NNLS) via SciPy's Lawson–Hanson solver.
+
+    Solves the problem
+
+    .. math:: \min \Vert b - Ax \Vert^2 \quad \text{subject to} \quad x \geq 0
+
+    where ``AtA`` `= A^TA` and ``Atb`` `= A^Tb`. Only the normal equations are known, so the
+    problem is rewritten as the equivalent NNLS problem `\min \Vert Rx - d \Vert^2` with
+    `A^TA = R^TR` (Cholesky) and `d = R^{-T} A^Tb`, which has the same objective up to a
+    constant. This is solved with ``scipy.optimize.nnls`` (Lawson–Hanson active-set
+    algorithm [1]_).
+
+    Parameters
+    ----------
+    AtA : matrix_like
+        Matrix `A^TA`
+    Atb : array_like
+        Vector `A^Tb`
+
+    Returns
+    -------
+    x : ndarray
+        Solution vector.
+
+    References
+    ----------
+    .. [1] C. L. Lawson and R. J. Hanson (1995). Solving Least Squares Problems.
+           SIAM, Chapter 23.
+    """
+    AtA = np.asarray(AtA, dtype=float)
+    Atb = np.asarray(Atb, dtype=float)
+    # Scale to unit diagonal (x = D z, D > 0, so z >= 0 <=> x >= 0)
+    G, s = _equilibrate(AtA)
+    h = s*Atb
+    try:
+        R = scipy.linalg.cholesky(G, lower=False, check_finite=False)
+        d = scipy.linalg.solve_triangular(R, h, trans='T', check_finite=False)
+    except np.linalg.LinAlgError:
+        # Singular AtA (e.g. a zero column of A, or no regularization): use the square root of
+        # its positive eigenvalues, G = Rᵀ R with R = √Λ Vᵀ on the range of G
+        w, V = np.linalg.eigh(G)
+        keep = w > len(w)*np.finfo(float).eps*np.max(np.abs(w))
+        sqw = np.sqrt(w[keep])
+        R = sqw[:, np.newaxis]*V[:, keep].T
+        d = (V[:, keep].T@h)/sqw
+    try:
+        z = nnls(R, d, maxiter=10*len(h))[0]
+    except RuntimeError:
+        # Iteration limit reached (very rare)
+        return qpnnls(AtA, Atb)
+    return s*z
 #=====================================================================================

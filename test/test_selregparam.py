@@ -119,7 +119,74 @@ def test_tikh_value(dataset,design_matrix,regularization_matrix):
 #=======================================================================
 
 # ======================================================================
+@pytest.mark.parametrize('scale',[0,1e-160])
+def test_singular_normal_equations(dataset, design_matrix, scale):
+    "Check that a (numerically) singular normal-equations matrix does not raise an error or give a spurious result"
+    # Two (near-)zero columns: the normal-equations matrix is singular for any regularization parameter,
+    # as the second-difference operator of three parameters does not penalize them
+    A = np.column_stack([design_matrix@dd_gauss(r,3,0.2), scale*design_matrix@dd_gauss(r,4,0.2), np.zeros(len(t))])
+    y = A[:,0] + whitegaussnoise(t,0.01,seed=1)
+    L = regoperator(np.arange(3),2)
+    alpha = selregparam(y, A, cvxnnls, method='aic', regop=L)
+    alpha_zero = selregparam(y, A*[1,0,0], cvxnnls, method='aic', regop=L)
+    assert np.isfinite(alpha) and np.isclose(alpha, alpha_zero, rtol=1e-3)
+# ======================================================================
+
+# ======================================================================
 def test_docstring():
     "Check that the docstring includes all variables and keywords."
     assert_docstring(selregparam)
+# ======================================================================
+
+def test_rgcv_functional(dataset, design_matrix, regularization_matrix):
+    "Check the rGCV functional against its definition with trace(H·H)"
+    from deerlab.selregparam import _evalalpha
+    from deerlab.solvers import _lsqcomponents
+    y = dataset + whitegaussnoise(t,0.01,seed=1)
+    A, L, alpha = design_matrix, regularization_matrix, 0.05
+    solver = lambda AtA, Aty: np.linalg.solve(AtA, Aty)
+    AtAreg, Aty = _lsqcomponents(y, A, L, alpha, np.ones_like(y))
+    H = A@np.linalg.inv(AtAreg)@A.T
+    N = len(y)
+    reference = np.linalg.norm(A@solver(AtAreg,Aty) - y)**2/(1 - np.trace(H)/N)**2*(0.9 + 0.1*np.trace(H@H)/N)
+
+    functional = _evalalpha(alpha, y, A, L, solver, 'rgcv', None, np.ones_like(y))[0]
+    assert np.isclose(functional, reference)
+# ======================================================================
+
+def test_gml_functional():
+    "Check the GML functional against the analytical eigenvalues of I - H"
+    from deerlab.selregparam import _evalalpha
+    # Orthonormal design matrix and diagonal penalty (with a null space): I - H has the eigenvalues
+    # α²l²/(1 + α²l²) and N - n ones
+    rng = np.random.default_rng(1)
+    N, n, alpha = 60, 4, 1e-3
+    A = np.linalg.qr(rng.standard_normal((N,n)))[0]
+    l = np.array([0, 1, 10, 100])
+    L = np.diag(l)
+    y = A@np.ones(n) + 0.01*rng.standard_normal(N)
+    solver = lambda AtA, Aty: np.linalg.solve(AtA, Aty)
+    x = np.linalg.solve(np.eye(n) + alpha**2*L.T@L, A.T@y)
+    eigs = np.concatenate([alpha**2*l**2/(1 + alpha**2*l**2), np.ones(N - n)])
+    eigs = eigs[eigs >= 1e-9]
+    reference = y@(y - A@x)/np.exp(np.mean(np.log(eigs)))
+
+    functional = _evalalpha(alpha, y, A, L, solver, 'gml', None, np.ones(N))[0]
+    assert np.isclose(functional, reference, rtol=1e-8)
+# ======================================================================
+
+# References computed in 50-digit arithmetic (mpmath) from the eigenvalues of I - H
+@pytest.mark.parametrize('alpha, reference', [(1e-8, 0.0414755131158), (10, 0.333097947785)])
+def test_gml_functional_dipolar(alpha, reference):
+    "Check the GML functional of an ill-conditioned dipolar kernel at small and large regularization parameters"
+    from deerlab.selregparam import _evalalpha
+    t = np.linspace(0,4,120)
+    r = np.linspace(1.5,6,40)
+    A = dipolarkernel(t,r)
+    L = regoperator(r,2)
+    y = A@dd_gauss(r,3,0.3) + whitegaussnoise(t,0.01,seed=1)
+    solver = lambda AtA, Aty: np.linalg.solve(AtA, Aty)
+
+    functional = _evalalpha(alpha, y, A, L, solver, 'gml', None, np.ones_like(y))[0]
+    assert np.isclose(functional, reference, rtol=1e-5)
 # ======================================================================

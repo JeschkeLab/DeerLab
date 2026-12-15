@@ -7,7 +7,7 @@ from deerlab import noiselevel,UQResult
 from deerlab.utils import _ProgressParallel
 import warnings 
 from joblib import delayed
-from deerlab.blasthreads import limit_blas_threads, parallel_worker
+from deerlab.blasthreads import limit_blas_threads
 
 @limit_blas_threads
 def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, noiselvl=None, verbose=False, cores=1, **kargs):
@@ -145,7 +145,7 @@ def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, n
 
     if verbose and len(profile_grids)>0:
         print(f"Profiling model parameters: {', '.join(profile_grids)}")
-    costs = _ProgressParallel(n_jobs=cores,total=len(chains),use_tqdm=verbose)(delayed(parallel_worker(profile_chain,cores))(*chain) for chain in chains)
+    costs = _ProgressParallel(n_jobs=cores,total=len(chains),use_tqdm=verbose)(delayed(profile_chain)(*chain) for chain in chains)
 
     # Assemble the profiles
     profiles = {parameter: np.zeros(len(grid)) for parameter,grid in profile_grids.items()}

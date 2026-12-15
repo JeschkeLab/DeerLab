@@ -116,3 +116,92 @@ def test_to_and_from_dict(uncertainty_quantification_simulation, method):
     assert np.allclose(uq.ci(90),uq_reconstructed.ci(90),rtol=1e-2)
     assert np.allclose(uq.ci(50),uq_reconstructed.ci(50),rtol=1e-2)
 # =================================================================================================
+
+# =================================================================================================
+@pytest.mark.parametrize('iscomplex', [False, True])
+def test_moment_propagation_factored(iscomplex):
+    "Check the factored moment propagation against the dense propagation J C Jᵀ"
+    from deerlab.utils import nearest_psd
+    rng = np.random.default_rng(1)
+    B = rng.standard_normal((4,4))
+    covmat = B@B.T
+    mean = np.array([1.0, 2.0, 0.5, 3.0])
+    M = rng.standard_normal((30,4))
+    if iscomplex:
+        model = lambda p: M@p*np.exp(-0.3j)
+        J = np.concatenate([M.real*np.cos(0.3), -M*np.sin(0.3)])
+    else:
+        model = lambda p: M@p
+        J = M
+    Cref = nearest_psd(J@covmat@J.T)
+    if iscomplex:
+        Cref = Cref[:30,:30] + 1j*Cref[30:,30:]
+
+    uq = UQResult('moment', mean, covmat)
+    modeluq = uq.propagate(model, jacobian=M*np.exp(-0.3j) if iscomplex else M)
+
+    assert np.allclose(modeluq.std, np.sqrt(np.diag(Cref)))
+    assert np.allclose(modeluq.covmat, Cref)
+    assert np.allclose(modeluq.ci(95), UQResult('moment', model(mean), Cref).ci(95))
+    # Propagating again from the factored result matches propagating the dense matrix
+    if not iscomplex:
+        M2 = rng.standard_normal((10,30))
+        twice = modeluq.propagate(lambda y: M2@y, jacobian=M2)
+        assert np.allclose(twice.covmat, M2@Cref@M2.T)
+# =================================================================================================
+
+def test_moment_covmat_assignment():
+    "Check that assigning a covariance matrix updates std and propagate, also on a factored result"
+    rng = np.random.default_rng(1)
+    M = rng.standard_normal((30,3))
+    uq = UQResult('moment', np.ones(3), np.eye(3)).propagate(lambda p: M@p, jacobian=M)
+
+    covmat = M@np.diag([1.0, 4.0, 9.0])@M.T
+    uq.covmat = covmat
+    assert np.allclose(uq.std, np.sqrt(np.diag(covmat)))
+    assert np.allclose(uq.propagate(lambda y: 2*y, jacobian=2*np.eye(30)).covmat, 4*covmat)
+# =================================================================================================
+
+def test_moment_factored_covmat_readonly():
+    "Check that the covariance matrix built from factors cannot be edited in place"
+    M = np.random.default_rng(1).standard_normal((30,3))
+    uq = UQResult('moment', np.ones(3), np.eye(3)).propagate(lambda p: M@p, jacobian=M)
+    with pytest.raises(ValueError):
+        uq.covmat[0,0] = 1
+# =================================================================================================
+
+@pytest.mark.parametrize('factored', [False, True])
+def test_join_moment(factored):
+    "Check that joining moment-based results gives a block-diagonal covariance"
+    from scipy.linalg import block_diag
+    M = np.random.default_rng(1).standard_normal((3,2))
+    uq1 = UQResult('moment', np.array([1.0, 2.0]), np.array([[1.0, 0.5],[0.5, 2.0]]), lb=[0, 0], ub=[5, 5])
+    uq2 = UQResult('moment', np.array([3.0]), np.array([[4.0]]), lb=[-1], ub=[1])
+    if factored:
+        uq1 = uq1.propagate(lambda p: M@p, jacobian=M)
+    joined = uq1.join(uq2)
+
+    covmat = block_diag(uq1.covmat, uq2.covmat)
+    assert np.allclose(joined.mean, np.concatenate([uq1.mean, uq2.mean]))
+    assert np.allclose(joined.covmat, covmat)
+    assert np.allclose(joined.std, np.sqrt(np.diag(covmat)))
+    assert np.array_equal(joined.lb, np.concatenate([uq1.lb, uq2.lb]))
+    assert np.array_equal(joined.ub, np.concatenate([uq1.ub, uq2.ub]))
+# =================================================================================================
+
+def test_join_bootstrap():
+    "Check that joining bootstrap results concatenates the samples"
+    rng = np.random.default_rng(1)
+    uq1 = UQResult('bootstrap', rng.standard_normal((50,2)))
+    uq2 = UQResult('bootstrap', rng.standard_normal((50,1)))
+    joined = uq1.join(uq2)
+    assert np.allclose(joined.samples, np.concatenate([uq1.samples, uq2.samples], axis=1))
+# =================================================================================================
+
+def test_join_mismatched_types():
+    "Check that results of different types cannot be joined"
+    uq1 = UQResult('moment', np.array([1.0]), np.array([[1.0]]))
+    uq2 = UQResult('bootstrap', np.random.default_rng(1).standard_normal((50,1)))
+    with pytest.raises(TypeError):
+        uq1.join(uq2)
+# =================================================================================================

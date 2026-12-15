@@ -1137,3 +1137,15 @@ def test_parameter_named_like_metadata():
     assert isinstance(model.parents,Parameter)
     assert np.allclose(model(x,parents=3), 3*x)
 # ======================================================================
+
+# ======================================================================
+def test_relate_signature():
+    "Check that relate removes the related parameters from the signature and keeps their arguments"
+    model = Model(bigauss_design_matrix,constants='axis')
+    model.addnonlinear('midpoint',par0=4)
+    related = relate(model,mean1=lambda midpoint: midpoint - 1, mean2=lambda midpoint: midpoint + 1)
+    assert 'mean1' not in related.signature and 'mean2' not in related.signature
+    assert 'midpoint' in related.signature
+    related = relate(model,std1=lambda std2: 2*std2)
+    assert 'std1' not in related.signature and 'std2' in related.signature
+# ======================================================================

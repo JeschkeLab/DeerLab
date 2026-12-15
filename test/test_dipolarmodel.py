@@ -4,7 +4,7 @@ import numpy as np
 from deerlab.model import Model, link, relate
 from deerlab.fit import fit
 from deerlab.dipolarmodel import ExperimentInfo,dipolarpenalty, dipolarmodel, ex_4pdeer, ex_3pdeer,ex_fwd5pdeer, ex_rev5pdeer, ex_sifter, ex_ridme, ex_dqc
-from deerlab import dd_gauss,dd_gauss2,bg_hom3d,bg_exp,UQResult
+from deerlab import dd_gauss,dd_gauss2,dd_gauss3,bg_hom3d,bg_exp,UQResult,whitegaussnoise
 from deerlab.utils import assert_docstring
 from pytest import fixture, raises 
 
@@ -454,6 +454,37 @@ def test_fit_jacobian_choice(V1path):
     parametric = dipolarmodel(t,r,dd_gauss2,bg_hom3d,npathways=1)
     assert _prepare_fit(nonparametric,V1path).problem._jacobian == 'varpro'
     assert _prepare_fit(parametric,V1path).problem._jacobian == '2-point'
+# ======================================================================
+
+# ======================================================================
+def test_fit_parametric_not_regularized(V1path): 
+    "Check that reg='auto' regularizes non-parametric models, but not parametric models with several amplitudes"
+    Vmodel = dipolarmodel(t,r,Bmodel=bg_hom3d,npathways=1)
+    assert fit(Vmodel,V1path,ftol=1e-5).regparam > 0
+    for Pmodel in [dd_gauss2, dd_gauss3]:
+        Vmodel = dipolarmodel(t,r,Pmodel,bg_hom3d,npathways=1)
+        assert fit(Vmodel,V1path,ftol=1e-5).regparam == 0
+    # The three-Gaussian fit recovers the distribution
+    result = fit(Vmodel,V1path,ftol=1e-5)
+    P = result.evaluate(dd_gauss3,r)
+    assert ovl(P/np.trapezoid(P,r),dd_gauss(r,3,0.2)) > 0.95
+    # Regularization can still be requested explicitly, or with a value of the regularization parameter
+    assert fit(Vmodel,V1path,ftol=1e-5,reg=True).regparam > 0
+    assert fit(Vmodel,V1path,ftol=1e-5,regparam=0.5).regparam == 0.5
+# ======================================================================
+
+# ======================================================================
+def test_fit_parametric_zero_amplitude_column(): 
+    "Check that a two-Gaussian fit does not fail when the design matrix of the amplitudes becomes singular (issue #534)"
+    experiment = ex_4pdeer(0.3, 6.0, pathways=[1])
+    P = dd_gauss2(r, mean1=3.2, std1=0.25, mean2=4.2, std2=0.35, amp1=0.6, amp2=0.4)
+    V = dipolarmodel(t, r, experiment=experiment)(mod=0.35, reftime=0, conc=30, P=P) + whitegaussnoise(t, 0.01, seed=1)
+    Vmodel = dipolarmodel(t, r, Pmodel=dd_gauss2, experiment=experiment)
+    # The second Gaussian starts outside the distance range, so its amplitude column is exactly zero
+    Vmodel.mean2.set(par0=15)
+    Vmodel.std2.set(par0=0.05)
+    result = fit(Vmodel, V)
+    assert np.isfinite(result.cost)
 # ======================================================================
 
 # Fixtures

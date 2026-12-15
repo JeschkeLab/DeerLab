@@ -299,10 +299,12 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
     reg : boolean or string, optional
         Determines the use of regularization on the solution of the linear problem.
         
-        * ``'auto'`` - Automatic decision based con the condition number of the non-linear model ``Amodel``.
+        * ``'auto'`` - Regularize if the problem is ill-conditioned and the model has a vector of linear parameters (e.g. a non-parametric distance distribution). Models with only scalar linear parameters (e.g. the amplitudes of parametric distributions) are regularized only if ``regop`` or a value of ``regparam`` is given.
         * ``True`` - Forces regularization regardless of the condition number
         * ``False`` - Disables regularization regardless of the condition number
-        
+
+        The default regularization operator (second-order differences) has no rows for fewer than three linear parameters. It then penalizes nothing, so even ``reg=True`` gives no regularization unless ``regop`` is given.
+
         The default is ``'auto'``.
 
     regparam : string or float scalar, optional
@@ -340,11 +342,13 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
     nnlsSolver : string, optional
         Solver used to solve a non-negative least-squares problem (if applicable):
 
-        * ``'qp'`` - Optimization of the NNLS problem using the ``quadprog`` package. Only Python <= 3.10.
-        * ``'cvx'`` - Optimization of the NNLS problem using the ``cvxopt`` package.
-        * ``'fnnls'`` - Optimization using the fast NNLS algorithm.
+        * ``'scipy'`` - Lawson–Hanson solver of ``scipy.optimize.nnls`` (see :func:`scipynnls`).
+        * ``'daqp'`` - Dual active-set solver of the optional ``daqp`` package (see :func:`daqpnnls`).
+        * ``'qp'`` - Goldfarb–Idnani dual solver of the ``quadprog`` package.
+        * ``'cvx'`` - Interior-point solver of the ``cvxopt`` package (see :func:`cvxnnls`).
+        * ``'fnnls'`` - Fast NNLS algorithm (see :func:`fnnls`).
         
-        The default is ``'cvx'``.
+        The default is ``'scipy'``.
 
     snlls_keyargs_docstrings
 
@@ -490,15 +494,21 @@ def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None
         penalties = []
         extrapenalties = lambda *_: None
 
+    # Non-parametric models have a vector of linear parameters (e.g. a distance distribution)
+    nonparametric = any(np.all(model._params[key].linear) and model._params[key].size>1 for key in model._order())
+    # With reg='auto', regularize only non-parametric models, or if the user gave a regularization parameter or operator
+    requested = kwargs.get('regop') is not None or not isinstance(regparam,str)
+    if isinstance(reg,str) and reg=='auto' and not nonparametric and not requested:
+        reg = False
+
     # Set up the separable non-linear least-squares problem once: the fit, the penalty-weight
     # search, the bootstrap samples and the profile points are all solves of it. The set-up includes
     # the decision whether to regularize (reg='auto'), which is thus made once, at the start values.
     uq = kwargs.pop('uq', True)
-    # Non-parametric models (with a vector of linear parameters, e.g. a distance distribution) use the
-    # exact variable-projection Jacobian. Parametric models use finite differences of the residuals: when
-    # an amplitude of a component (e.g. of a two-Gaussian distribution) reaches its bound, the exact
-    # Jacobian of that component's non-linear parameters is zero, and the fit cannot switch it back on.
-    nonparametric = any(np.all(model._params[key].linear) and model._params[key].size>1 for key in model._order())
+    # Non-parametric models use the exact variable-projection Jacobian. Parametric models use finite
+    # differences of the residuals: when an amplitude of a component (e.g. of a two-Gaussian distribution)
+    # reaches its bound, the exact Jacobian of that component's non-linear parameters is zero, and the
+    # fit cannot switch it back on.
     Amodel_fcn = lambda param: model._fcn(constants,param)
     problem = SNLLSProblem(y, Amodel_fcn, par0, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights,
                            subsets=ysubsets, lin_frozen=linfrozen, nonlin_frozen=nonlinfrozen,

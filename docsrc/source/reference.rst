@@ -46,6 +46,8 @@ Reference Index
     snlls 
     fnnls
     cvxnnls
+    scipynnls
+    daqpnnls
     goodness_of_fit
     save
     load
