@@ -3,10 +3,12 @@
 import numpy as np
 import types
 from joblib import delayed
+from deerlab.blasthreads import limit_blas_threads
 from deerlab.classes import UQResult
 from deerlab.utils import isnumeric, _ProgressParallel
 from deerlab.noiselevel import noiselevel
 
+@limit_blas_threads
 def bootstrap_analysis(fcn,Vexp,Vfit, samples=1000, noiselvl=None, resampling='gaussian', verbose = False, cores=1, memorylimit=8):
     r""" 
     Bootstrap analysis for uncertainty quantification

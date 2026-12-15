@@ -26,6 +26,7 @@ from .dipolarkernel import dipolarkernel
 from .dipolarbackground import dipolarbackground,dipolarbackgroundmodel
 from .dipolarmodel import dipolarmodel,ExperimentInfo, dipolarpenalty, ex_4pdeer,ex_3pdeer,ex_rev5pdeer,ex_fwd5pdeer,ex_ridme,ex_sifter,ex_dqc
 from .solvers import snlls, fnnls, cvxnnls
+from .blasthreads import set_num_threads, get_num_threads
 from .regoperator import regoperator
 from .correctphase import correctphase
 from .correctzerotime import correctzerotime

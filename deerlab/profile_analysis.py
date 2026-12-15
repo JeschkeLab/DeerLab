@@ -8,7 +8,9 @@ from deerlab.utils import _ProgressParallel
 import warnings 
 from tqdm import tqdm
 from joblib import delayed
+from deerlab.blasthreads import limit_blas_threads
 
+@limit_blas_threads
 def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, noiselvl=None, verbose=False, cores=1, **kargs):
     r""" 
     Profile likelihood analysis for uncertainty quantification

@@ -43,13 +43,14 @@ dependencies = [
     "numpy>=2.0",
     "cvxopt>=1.0.0",
     "scipy>=1.11",
-    "joblib>=1.0.0",
+    "joblib>=1.5",
     "dill>=0.3.0",
     "tqdm>=4.51.0",
     "matplotlib>=3.6.0",
     "numexpr>=2.7.3",
     "quadprog>=0.1.11",
     "h5py>=3.16",
+    "threadpoolctl>=3.8",
 ]
 
 [project.urls]
