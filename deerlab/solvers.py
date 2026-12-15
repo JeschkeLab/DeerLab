@@ -10,7 +10,19 @@ from deerlab.classes import UQResult
 from deerlab.fitresult import FitResult
 from deerlab.blasthreads import limit_blas_threads
 from deerlab.utils import multistarts, _hccm_factor, parse_multidatasets, goodness_of_fit, Jacobian
-import time 
+import time
+
+# Optional NNLS solver packages. cvxopt bundles its own BLAS library (e.g. OpenBLAS on Windows):
+# importing it here, with deerlab, loads that library before any fit limits the BLAS threads,
+# so that the limit also applies to it from the first fit on.
+try:
+    import cvxopt as cvx
+except ImportError:
+    cvx = None
+try:
+    from quadprog import solve_qp
+except ImportError:
+    solve_qp = None
 
 
 def timestamp():
@@ -1184,7 +1196,10 @@ def cvxnnls(AtA, Atb, tol=None, maxiter=None,x0=None):
         Global analysis of complex PELDOR time traces
 
     """
-    import cvxopt as cvx
+    if cvx is None:
+        raise ModuleNotFoundError(
+            'The cvxopt package is required for this function. '
+            'Install it with "pip install cvxopt".')
 
     N = np.shape(AtA)[1]
     if tol is None:
@@ -1246,14 +1261,11 @@ def qpnnls(AtA, Atb):
 
     """
 
-    try:
-        from quadprog import solve_qp
-    except ModuleNotFoundError:
+    if solve_qp is None:
         raise ModuleNotFoundError(
-            'The quadprog package is required for this function.'+
+            'The quadprog package is required for this function. '
             'Install it with "pip install quadprog".')
-    
-    
+
     N = np.shape(AtA)[1]
     I = np.eye(N)
     lb = np.zeros(N)

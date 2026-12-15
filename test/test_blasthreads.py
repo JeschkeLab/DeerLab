@@ -1,3 +1,7 @@
+import importlib.util
+import os
+import subprocess
+import sys
 import threading
 import numpy as np
 import pytest
@@ -173,6 +177,52 @@ def test_concurrent_threads_real_openblas():
     assert after == before
     dl.snlls(y,linear_model,[1,1])  # a later fit in the main thread still restores
     assert _openblas_threads() == before
+# ======================================================================
+
+def _run_fresh(script):
+    "Run a script in a fresh Python process that imports this deerlab, and return its last line of output"
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None,[os.path.dirname(os.path.dirname(dl.__file__)), os.environ.get('PYTHONPATH')])))
+    for var in ('OMP_NUM_THREADS','OPENBLAS_NUM_THREADS'):
+        env.pop(var, None)
+    out = subprocess.run([sys.executable,'-c',script], env=env, capture_output=True, text=True, check=True)
+    return out.stdout.strip().splitlines()[-1]
+
+@pytest.mark.skipif(importlib.util.find_spec('cvxopt') is None, reason='needs cvxopt')
+def test_cvxopt_loaded_with_deerlab():
+# ======================================================================
+    "Check that importing deerlab loads cvxopt, so that its BLAS library is loaded before any fit limits the threads"
+    assert _run_fresh("import sys, deerlab; print('cvxopt' in sys.modules)") == 'True'
+# ======================================================================
+
+def _cvxopt_openblas():
+    "Whether cvxopt is installed and runs on its own OpenBLAS thread pool (e.g. the Windows and Linux wheels)"
+    try:
+        import cvxopt
+    except ImportError:
+        return False
+    return any('cvxopt' in lib['filepath'] for lib in threadpoolctl.threadpool_info()
+               if lib['internal_api']=='openblas' and lib['num_threads']>1)
+
+@pytest.mark.skipif(not _cvxopt_openblas(), reason="needs cvxopt with its own multi-threaded OpenBLAS")
+def test_first_fit_limits_cvxopt():
+# ======================================================================
+    "Check that the first fit in a fresh process already runs cvxopt's own OpenBLAS with the limit"
+    script = """
+import threadpoolctl, numpy as np, deerlab as dl, deerlab.solvers as solvers
+seen = []
+cvxnnls = solvers.cvxnnls
+def probe(*args, **kwargs):
+    seen.append([lib['num_threads'] for lib in threadpoolctl.threadpool_info() if 'cvxopt' in lib['filepath']])
+    return cvxnnls(*args, **kwargs)
+solvers.cvxnnls = probe
+t = np.linspace(-0.1, 3, 100)
+r = np.linspace(2, 5, 50)
+Vmodel = dl.dipolarmodel(t, r, Bmodel=None, npathways=1)
+V = Vmodel(mod=0.3, reftime=0, P=dl.dd_gauss(r, 3.5, 0.3)) + dl.whitegaussnoise(t, 0.02, seed=1)
+dl.fit(Vmodel, V)
+print(sorted({n for threads in seen for n in threads}))
+"""
+    assert _run_fresh(script) == '[1]'
 # ======================================================================
 
 def test_limit_restored_on_error(limits):
