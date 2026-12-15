@@ -6,17 +6,14 @@ from contextlib import contextmanager
 
 from threadpoolctl import ThreadpoolController, OpenBLASController
 
-# Default cap on the number of BLAS threads. 
-_DEFAULT_MAX_THREADS = 1
-
-_AUTO = 'auto'
-_num_threads = _AUTO
+# Maximum number of BLAS threads, 1 by default
+_num_threads = 1
 
 _lock = threading.Lock()
 _active = 0
 _limiter = None
 
-def set_num_threads(n='auto'):
+def set_num_threads(n=1):
     r"""
     Set the number of BLAS threads used by DeerLab's analysis functions.
 
@@ -26,13 +23,10 @@ def set_num_threads(n='auto'):
 
     Parameters
     ----------
-    n : int, ``'auto'`` or None, optional
-        Maximum number of BLAS threads.
-
-        * ``'auto'`` : Use 1 thread (default). DeerLab's matrices are small, and more
-          BLAS threads slow them down. Large problems can gain from a few more threads.
-        * int : Use at most ``n`` threads.
-        * ``None`` : Leave the BLAS thread settings untouched, e.g. to manage them yourself.
+    n : int or None, optional
+        Maximum number of BLAS threads. The default is 1: DeerLab's matrices are small, and
+        more BLAS threads slow them down. Large problems can gain from a few more threads.
+        ``None`` leaves the BLAS thread settings untouched, e.g. to manage them yourself.
 
     Notes
     -----
@@ -51,9 +45,8 @@ def set_num_threads(n='auto'):
     Apple Accelerate on macOS.
     """
     global _num_threads
-    if n is not None and n != _AUTO:
-        if isinstance(n, bool) or not isinstance(n, int) or n < 1:
-            raise ValueError("The number of threads must be a positive integer, 'auto' or None.")
+    if n is not None and (isinstance(n, bool) or not isinstance(n, int) or n < 1):
+        raise ValueError("The number of threads must be a positive integer or None.")
     _num_threads = n
 
 
@@ -66,7 +59,7 @@ def get_num_threads():
     n : int or None
         Maximum number of BLAS threads, or ``None`` if DeerLab leaves the BLAS thread settings untouched.
     """
-    return _DEFAULT_MAX_THREADS if _num_threads == _AUTO else _num_threads
+    return _num_threads
 
 
 def _release_openblas():

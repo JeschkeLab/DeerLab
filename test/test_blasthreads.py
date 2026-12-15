@@ -21,9 +21,9 @@ y = linear_model([1,3]) + dl.whitegaussnoise(x,0.01,seed=1)
 
 @pytest.fixture(autouse=True)
 def reset_threads():
-    set_num_threads('auto')
+    set_num_threads()
     yield
-    set_num_threads('auto')
+    set_num_threads()
 
 class FakeLimits(list):
     "Thread limits set by DeerLab, recorded instead of applied"
@@ -66,7 +66,7 @@ def test_set_num_threads():
     assert get_num_threads() == 1
 # ======================================================================
 
-@pytest.mark.parametrize('n',[0,-1,2.5,True,'four'])
+@pytest.mark.parametrize('n',[0,-1,2.5,True,'four','auto'])
 def test_set_num_threads_invalid(n):
 # ======================================================================
     "Check that invalid numbers of threads are rejected"
@@ -246,20 +246,21 @@ def test_limits_restored():
     assert threadpoolctl.threadpool_info() == before
 # ======================================================================
 
-@pytest.mark.parametrize('setting, expected',[('auto',1), (3,3), (None,None)])
-def test_workers_get_caller_setting(setting, expected):
+@pytest.mark.parametrize('setting',[1, 3, None])
+def test_workers_get_caller_setting(setting):
 # ======================================================================
     "Check that joblib's worker processes run with the caller's thread setting"
     set_num_threads(setting)
     out = _ProgressParallel(n_jobs=2,use_tqdm=False)(delayed(get_num_threads)() for _ in range(2))
-    assert out == [expected, expected]
+    assert out == [setting, setting]
 # ======================================================================
 
 def test_serial_run_keeps_caller_setting():
 # ======================================================================
-    "Check that a serial run leaves the caller's 'auto' setting as it is"
+    "Check that a serial run leaves the caller's setting as it is"
+    set_num_threads(3)
     _ProgressParallel(n_jobs=1,use_tqdm=False)(delayed(get_num_threads)() for _ in range(2))
-    assert blasthreads._num_threads == 'auto'
+    assert get_num_threads() == 3
 # ======================================================================
 
 def test_parallel_bootstrap():
