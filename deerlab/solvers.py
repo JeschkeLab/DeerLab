@@ -756,8 +756,8 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
                 res = np.concatenate((res,penres))
 
         if includeRegularization:
-            # Augmented residual
-            res_reg = _penalty_augmentation(alpha, L, xfit,'residual')
+            # Augmented residual (L acts on the unfrozen linear parameters only)
+            res_reg = _penalty_augmentation(alpha, L, xfit[~lin_frozen],'residual')
             res = np.concatenate((res,res_reg))
 
         return res
@@ -861,21 +861,39 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
             return uq_subset
         #-----------------------------------------------------------------------------
 
-        # Jacobian (non-linear part)
-        Jnonlin = Jacobian(_ResidualsFcn,nonlinfit,lb,ub)
+        def residuals_fixedlin(pnonlin):
+            "Residual vector as a function of all non-linear parameters, at the fitted linear parameters"
+            res = (weights*(_Amodel(pnonlin)@linfit - y))[mask]
+            if includeExtrapenalty:
+                for penalty in extrapenalty_:
+                    res = np.concatenate((res,np.atleast_1d(penalty(pnonlin,linfit))))
+            if includeRegularization:
+                res = np.concatenate((res,_penalty_augmentation(alpha, L, linfit[~lin_frozen],'residual')))
+            return res
+
+        # Jacobian (non-linear part), at fixed linear parameters. The Gauss-Newton covariance from
+        # J = [∂r/∂θ, ∂r/∂x] is then that of (θ,x). The Jacobian of the variable-projection residual,
+        # with x re-solved at each θ, would give the covariance of (θ, x - (dx/dθ)θ) instead.
+        Jnonlin = Jacobian(residuals_fixedlin,nonlinfit,lb,ub)
         # Jacobian (linear part). A single linear parameter has no trapezoid area, so its magnitude is used instead.
         scale = np.trapezoid(linfit,np.arange(Nlin)) if Nlin>1 else np.sum(np.abs(linfit))
         if scale==0 or not np.isfinite(scale):
             scale = 1
-        Jlin = (weights[:,np.newaxis]*Amodel(nonlinfit))[mask,:]
+        Jlin = (weights[:,np.newaxis]*_Amodel(nonlinfit))[mask,:]
         if includeExtrapenalty:
-            for penalty in extrapenalty:
+            for penalty in extrapenalty_:
                 Jlin = np.concatenate((Jlin, Jacobian(lambda plin: penalty(nonlinfit,plin),linfit,lbl,ubl)))
         if includeRegularization:
-            Jlin = np.concatenate((Jlin, _penalty_augmentation(alpha, L, linfit,'Jacobian')))
+            # L acts on the unfrozen linear parameters only
+            Jreg = np.zeros((np.shape(L)[0],Nlin))
+            Jreg[:,~lin_frozen] = alpha*L
+            Jlin = np.concatenate((Jlin, Jreg))
         Jlin *= scale
         # Full Jacobian
         J = np.concatenate((Jnonlin,Jlin),axis=1)
+        # Frozen parameters are not fitted: zero columns leave them out of the covariance of the others
+        frozen = np.concatenate([nonlin_frozen,lin_frozen])
+        J[:,frozen] = 0
 
         # Factor F of the heteroscedasticity consistent covariance matrix C = F Fᵀ
         covfactor = _hccm_factor(J, res)
@@ -891,7 +909,6 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         covfactor[lin_subset,:] *= scale
 
         # Frozen parameters have no uncertainty: zero rows give zero rows and columns of C
-        frozen = np.concatenate([nonlin_frozen,lin_frozen])
         covfactor[frozen,:] = 0
 
         # Construct the uncertainty quantification object

@@ -288,36 +288,31 @@ class UQResult:
             If any of the input objects is not a :ref:`UQResult` instance or if the types 
             of the input objects do not match.
         TypeError
-            If an attempt is made to join an instance of :ref:`UQResult` with type ``'void'``.
+            If an attempt is made to join an instance of :ref:`UQResult` with type ``'void'`` or ``'profile'``.
         """
-        newargs = []
-        if self.type=='moment':
-            # Original metadata
-            newargs.append(self.mean)
-            newargs.append(self.covmat)
-            newargs.append(self.lb)
-            newargs.append(self.ub)
-        elif self.type=='bootstrap':
-            newargs.append(self.samples)
-            
+        uqs = [self, *args]
         for uq in args:
             if not isinstance(uq, UQResult):
                 raise TypeError('Only UQResult objects can be joined.')
             if uq.type!=self.type:
                 raise TypeError(f'A UQResult of type ({uq.type}) and another of type ({self.type}) cannot be joined.')
-            if uq.type=='void':
-                raise TypeError('Void UQResults cannot be joined.')
-            # Concatenate metadata of external UQResult objects
-            if self.type=='moment':
-                newargs[0] = np.concatenate([newargs[0], uq.mean])
-                newargs[1] = block_diag(newargs[1], uq.covmat)
-                newargs[2] = np.concatenate([newargs[2], uq.__lb])
-                newargs[3] = np.concatenate([newargs[3], uq.__ub])
-            elif self.type=='bootstrap':
-                newargs[0] = np.concatenate([newargs[0],uq.samples],axis=1) 
-                
-        # Return new UQResult object with combined information    
-        return UQResult(self.type,*newargs) 
+        if self.type=='void':
+            raise TypeError('Void UQResults cannot be joined.')
+        if self.type=='profile':
+            raise TypeError('Profile-based UQResults cannot be joined.')
+
+        if self.type=='bootstrap':
+            return UQResult('bootstrap',np.concatenate([uq.samples for uq in uqs],axis=1))
+
+        # Moment-based: independent parameter sets have a block-diagonal covariance
+        mean = np.concatenate([uq.mean for uq in uqs])
+        lb = np.concatenate([uq.lb for uq in uqs])
+        ub = np.concatenate([uq.ub for uq in uqs])
+        real = all(uq._covfactor_imag is None and not np.iscomplexobj(uq._covmat) for uq in uqs)
+        if real:
+            # Join the factors, without building the dense matrices
+            return UQResult._from_covfactor(mean,block_diag(*[uq._real_covfactor() for uq in uqs]),lb,ub)
+        return UQResult('moment',mean,block_diag(*[uq.covmat for uq in uqs]),lb,ub)
     #--------------------------------------------------------------------------------
 
 
