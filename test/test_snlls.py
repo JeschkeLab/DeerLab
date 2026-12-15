@@ -290,7 +290,148 @@ def test_SNLLS_with_frozen_parameters_Nparam():
 # ======================================================================
 
 # ======================================================================
+def test_SNLLS_no_regularization_with_empty_operator():
+    "Check that an ill-conditioned problem with fewer than three linear parameters is not regularized (the operator has no rows)"
+    x = np.linspace(2,6,100)
+    Amodel = lambda p: np.array([dd_gauss(x,p[0],0.4), dd_gauss(x,p[1],0.4)]).T
+    y = Amodel([3.6,3.65])@np.array([0.5,0.5]) + whitegaussnoise(x,0.01,seed=1)
+    # The decision to regularize is made at the start values
+    assert np.linalg.cond(Amodel([3.58,3.63])) > 10
+    fit = snlls(y,Amodel,[3.58,3.63],lb=[2,2],ub=[6,6],lbl=[0,0],uq=False)
+    assert fit.regparam == 0
+# ======================================================================
+
+# ======================================================================
+@pytest.mark.parametrize('reg',['auto',True])
+def test_SNLLS_linear_no_regularization_with_empty_operator(reg):
+    "Check that a linear problem with fewer than three ill-conditioned linear parameters is fitted without regularization"
+    x = np.linspace(2,6,100)
+    A = np.array([dd_gauss(x,3.6,0.4), dd_gauss(x,3.65,0.4)]).T
+    y = A@np.array([0.5,0.5]) + whitegaussnoise(x,0.01,seed=1)
+    assert np.linalg.cond(A) > 10
+    fit = snlls(y,A,lbl=[0,0],reg=reg,uq=False)
+    assert fit.regparam == 0 and np.allclose(fit.model,y,atol=0.05)
+# ======================================================================
+
+# ======================================================================
+def test_SNLLS_linear_singular():
+    "Check that an unconstrained linear problem with a zero column of the design matrix is solved"
+    x = np.linspace(2,6,100)
+    A = np.column_stack([dd_gauss(x,3.6,0.4), np.zeros_like(x)])
+    y = 0.5*A[:,0] + whitegaussnoise(x,0.01,seed=1)
+    fit = snlls(y,A,reg=False,uq=False)
+    assert np.all(np.isfinite(fit.lin)) and np.allclose(fit.model,y,atol=0.05)
+# ======================================================================
+
+# ======================================================================
+@pytest.mark.parametrize('reg',['auto',False])
+def test_SNLLS_linear_parameters_different_scales(reg):
+    "Check that linear parameters whose design-matrix columns differ in size by ~1e8 are all fitted"
+    t = np.linspace(0,8000,400)
+    Amodel = lambda p: np.column_stack([np.exp(-p[0]*t), t**2, np.ones_like(t)])
+    y = Amodel([1e-3])@np.array([1, 1e-9, 0.2]) + whitegaussnoise(t,0.005,seed=1)
+    fit = snlls(y,Amodel,[5e-4],lb=[0],ub=[1],reg=reg,uq=False)
+    assert np.isclose(fit.nonlin[0],1e-3,rtol=0.01) and np.allclose(fit.lin[[0,2]],[1,0.2],rtol=0.01)
+# ======================================================================
+
+# ======================================================================
+@pytest.mark.parametrize('par0',[0.05,0.2,2])
+def test_SNLLS_nan_at_trial_step(par0):
+    "Check that a model returning NaN at a trial step of the optimizer does not abort the fit"
+    x = np.linspace(0,5,200)
+    # log(x+p) is NaN for p < 0, which the unbounded optimizer can try
+    Amodel = lambda p: np.log(x + p[0])[:,np.newaxis]
+    y = 2*np.log(x + 0.5) + whitegaussnoise(x,0.01,seed=1)
+    fit = snlls(y,Amodel,[par0],uq=False)
+    assert np.isclose(fit.nonlin[0],0.5,rtol=0.01) and np.isclose(fit.lin[0],2,rtol=0.01)
+# ======================================================================
+
+# ======================================================================
 def test_docstring():
     "Check that the docstring includes all variables and keywords."
     assert_docstring(snlls)
+# ======================================================================
+
+# ======================================================================
+def test_model_uncertainty_invariant_to_linear_units():
+    "Check that the model uncertainty does not depend on the units of the linear parameters"
+
+    tt = np.linspace(0,5,150)
+    Amodel = lambda p: np.column_stack([np.exp(-p[0]*tt), np.ones_like(tt)])
+    y = Amodel([0.7])@np.array([2.0,0.3]) + whitegaussnoise(tt,0.02,seed=1)
+
+    # Same model, with the linear parameters in units 100 times smaller
+    c = 100
+    fit1 = snlls(y, Amodel, par0=[0.5], lb=[0], ub=[5], reg=False, modeluq=True)
+    fit2 = snlls(y, lambda p: Amodel(p)/c, par0=[0.5], lb=[0], ub=[5], reg=False, modeluq=True)
+
+    assert np.allclose(fit1.model, fit2.model)
+    assert np.allclose(fit1.modelUncert.std, fit2.modelUncert.std, rtol=1e-4)
+    assert np.allclose(c*fit1.linUncert.std, fit2.linUncert.std, rtol=1e-4)
+    # Cross-covariance of the non-linear and linear parameters scales with the linear units
+    assert np.allclose(c*fit1.paramUncert.covmat[0,1:], fit2.paramUncert.covmat[0,1:], rtol=1e-4)
+# ======================================================================
+
+def test_single_linear_parameter_uncertainty():
+    "Check that a single linear parameter gets a non-zero uncertainty that scales with its units"
+
+    tt = np.linspace(0,5,150)
+    Amodel = lambda p: np.exp(-p[0]*tt)[:,np.newaxis]
+    y = 2.0*np.exp(-0.7*tt) + whitegaussnoise(tt,0.02,seed=1)
+
+    c = 100
+    fit1 = snlls(y, Amodel, par0=[0.5], lb=[0], ub=[5], reg=False)
+    fit2 = snlls(y, lambda p: Amodel(p)/c, par0=[0.5], lb=[0], ub=[5], reg=False)
+
+    assert fit1.linUncert.std[0] > 0
+    assert np.allclose(c*fit1.linUncert.std, fit2.linUncert.std, rtol=1e-4)
+    assert np.allclose(fit1.nonlinUncert.std, fit2.nonlinUncert.std, rtol=1e-4)
+# ======================================================================
+
+def test_covariance_gauss_newton():
+    "Check that the parameter covariance is the sandwich covariance of the full Jacobian ∂r/∂(θ,x)"
+    from deerlab.utils import hccm
+
+    tt = np.linspace(0,5,150)
+    Amodel = lambda p: np.column_stack([np.exp(-p[0]*tt), np.ones_like(tt)])
+    y = Amodel([0.7])@np.array([2.0,0.3]) + whitegaussnoise(tt,0.02,seed=1)
+    fit = snlls(y, Amodel, par0=[0.5], lb=[0], ub=[5], reg=False)
+
+    k, x = fit.nonlin[0], fit.lin
+    J = np.column_stack([-tt*np.exp(-k*tt)*x[0], Amodel([k])])
+    covmat = hccm(J, Amodel([k])@x - y)
+
+    assert np.allclose(fit.paramUncert.covmat, covmat, rtol=1e-3, atol=1e-12)
+# ======================================================================
+
+def test_frozen_nonlinear_uncertainty():
+    "Check that freezing a non-linear parameter gives the uncertainty of the model without it"
+
+    tt = np.linspace(0,5,150)
+    Amodel = lambda p: np.column_stack([np.exp(-p[0]*tt), np.exp(-p[1]*tt)])
+    y = Amodel([0.3,2.0])@np.array([1.0,1.0]) + whitegaussnoise(tt,0.01,seed=1)
+
+    fit = snlls(y, Amodel, par0=[0.3,1.5], lb=[0,0], ub=[5,5], reg=False, nonlin_frozen=[0.3,None])
+    reduced = snlls(y, lambda p: Amodel([0.3,p[0]]), par0=[1.5], lb=[0], ub=[5], reg=False)
+
+    assert fit.nonlinUncert.std[0] == 0
+    assert np.allclose(fit.nonlinUncert.std[1], reduced.nonlinUncert.std, rtol=1e-3)
+    assert np.allclose(fit.linUncert.std, reduced.linUncert.std, rtol=1e-3)
+# ======================================================================
+
+def test_frozen_linear_with_regularization():
+    "Check that frozen linear parameters can be combined with regularization"
+
+    t = np.linspace(0,4,200)
+    r = np.linspace(1,8,80)
+    Amodel = lambda lam: dipolarkernel(t,r,mod=lam)
+    y = Amodel(0.2)@dd_gauss(r,3,0.2) + whitegaussnoise(t,0.001,seed=1)
+    frozen = np.where(r>6,0,None).astype(object)
+
+    fit = snlls(y, Amodel, [0.3], [0], [1], lbl=np.zeros_like(r), lin_frozen=frozen)
+
+    assert np.isclose(fit.nonlin[0], 0.2, atol=1e-2)
+    assert np.all(fit.lin[r>6] == 0)
+    assert np.all(fit.linUncert.std[r>6] == 0)
+    assert np.all(fit.linUncert.std[r<=6] > 0)
 # ======================================================================

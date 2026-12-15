@@ -722,18 +722,20 @@ and check the model by printing it ::
 
     >>> print(bigauss_related)
     Description: None
-    Signature: (center1, std1, center2, weight1, weight2)
+    Signature: (center1, center2, std2, weight1, weight2)
     Constants: []
-    Parameter Table: 
-    ========= ======= ======= ======= ======== ======== ====== ============= 
-    Name      Lower   Start   Upper    Type    Frozen   Unit   Description  
-    ========= ======= ======= ======= ======== ======== ====== ============= 
-    center1    -inf     -       inf   nonlin     No     None   None         
-    center2    -inf     -       inf   nonlin     No     None   None         
-    std2       -inf     -       inf   nonlin     No     None   None         
-    weight1       0     -       inf   linear     No     None   None         
-    weight2       0     -       inf   linear     No     None   None         
-    ========= ======= ======= ======= ======== ======== ====== ============= 
+    Parameter Table:
+    ========= ======= ======= ======= ======== ======== ====== =============
+    Name      Lower   Start   Upper    Type    Frozen   Unit   Description
+    ========= ======= ======= ======= ======== ======== ====== =============
+    center1    -inf     -       inf   nonlin     No     None   None
+    center2    -inf     -       inf   nonlin     No     None   None
+    std2       -inf     -       inf   nonlin     No     None   None
+    weight1       0     -       inf   linear     No     None   None
+    weight2       0     -       inf   linear     No     None   None
+    ========= ======= ======= ======= ======== ======== ====== =============
+    Related parameters:
+        std1 = f(std2)
 
 The ``std1`` parameter has been removed from the parameter list as it is now given by twice the value of ``std2``.
 

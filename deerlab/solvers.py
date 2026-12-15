@@ -2,13 +2,14 @@
 
 # External dependencies
 import numpy as np
+import scipy.linalg
 from scipy.optimize import least_squares, lsq_linear
 # DeerLab dependencies
 import deerlab as dl
 from deerlab.classes import UQResult
 from deerlab.fitresult import FitResult
-from deerlab.utils import multistarts, hccm, parse_multidatasets, goodness_of_fit, Jacobian
 from deerlab.blasthreads import limit_blas_threads
+from deerlab.utils import multistarts, _hccm_factor, parse_multidatasets, goodness_of_fit, Jacobian
 import time 
 
 
@@ -116,6 +117,44 @@ def _lsqcomponents(V, K, L=None, alpha=0, weights=None):
 
 
 # ===========================================================================================
+def _equilibrate(M):
+    """
+    Scale the normal-equations matrix M = AᵀA (+ α²LᵀL) to unit diagonal: returns D M D and the scaling d,
+    with D = diag(d). This is the matrix of the problem with unit-norm columns of A, so its condition
+    number does not depend on the units of the linear parameters.
+    """
+    d = np.sqrt(np.abs(np.diag(M)))
+    d[d==0] = 1 # A zero column stays zero (and singular)
+    d = 1/d
+    return d[:,np.newaxis]*M*d, d
+# ===========================================================================================
+
+# ===========================================================================================
+def _solve(M, b):
+    """
+    Solve the normal equations M x = b (b a vector or a matrix of right-hand sides).
+
+    M = AᵀA (+ α²LᵀL) is symmetric positive semi-definite. It is scaled to unit diagonal (D M D) and
+    Cholesky-factorized. If it is numerically singular, i.e. not positive definite or with a reciprocal
+    condition number of D M D (LAPACK pocon) below the machine precision, the least-squares (minimum-norm)
+    solution is returned instead, e.g. for a zero column of the design matrix.
+    NaN or inf values in M propagate to x, so that the optimizer can step back from them.
+    """
+    if not np.all(np.isfinite(M)) or np.iscomplexobj(M):
+        return np.linalg.solve(M, b)
+    Ms, d = _equilibrate(M)
+    D = d if np.ndim(b)==1 else d[:,np.newaxis]
+    potrf, pocon, potrs = scipy.linalg.lapack.get_lapack_funcs(('potrf','pocon','potrs'), (Ms,))
+    c, info = potrf(Ms, lower=False, clean=False)
+    if info==0:
+        rcond, _ = pocon(c, np.linalg.norm(Ms, 1))
+    if info!=0 or not rcond >= np.finfo(float).eps:
+        return D*np.linalg.lstsq(Ms, D*b, rcond=None)[0]
+    x, _ = potrs(c, np.asfortranarray(D*b))
+    return D*x
+# ===========================================================================================
+
+# ===========================================================================================
 def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
     """
     Preparation of linear least-squares 
@@ -145,13 +184,16 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
     if L is None and includeRegularization: 
         d = np.minimum(2,len(axis))
         L = dl.regoperator(axis,d)
+    # An operator without rows (e.g. the default one for fewer than three linear parameters) penalizes nothing
+    if includeRegularization and np.shape(L)[0]==0:
+        includeRegularization, L = False, None
 
 
     # Prepare the linear solver
     # ----------------------------------------------------------
     if not linearConstrained:
         # Unconstrained linear LSQ
-        linSolver = np.linalg.solve
+        linSolver = _solve
         parseResult = lambda result: result
 
     elif linearConstrained and not nonNegativeOnly:
@@ -318,11 +360,12 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     reg : boolean or string, optional
         Determines the use of regularization on the solution of the linear problem.
         
-        * ``'auto'`` - Automatic decision based con the condition number of the non-linear model ``Amodel``.
+        * ``'auto'`` - Automatic decision based on the condition number of the non-linear model ``Amodel``.
         * ``True`` - Forces regularization regardless of the condition number
         * ``False`` - Disables regularization regardless of the condition number
         
-        The default is ``'auto'``.
+        The default is ``'auto'``. A regularization operator without rows (e.g. the default one for fewer
+        than three linear parameters) penalizes nothing, so there is then no regularization.
 
     regparam : string or float scalar, optional
         Method for the automatic selection of the optimal regularization parameter:
@@ -715,8 +758,8 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
                 res = np.concatenate((res,penres))
 
         if includeRegularization:
-            # Augmented residual
-            res_reg = _penalty_augmentation(alpha, L, xfit,'residual')
+            # Augmented residual (L acts on the unfrozen linear parameters only)
+            res_reg = _penalty_augmentation(alpha, L, xfit[~lin_frozen],'residual')
             res = np.concatenate((res,res_reg))
 
         return res
@@ -820,38 +863,58 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
             return uq_subset
         #-----------------------------------------------------------------------------
 
-        # Jacobian (non-linear part)
-        Jnonlin = Jacobian(_ResidualsFcn,nonlinfit,lb,ub)
-        # Jacobian (linear part)
-        scale = np.trapezoid(linfit,np.arange(Nlin))
-        Jlin = (weights[:,np.newaxis]*Amodel(nonlinfit))[mask,:]
+        def residuals_fixedlin(pnonlin):
+            "Residual vector as a function of all non-linear parameters, at the fitted linear parameters"
+            res = (weights*(_Amodel(pnonlin)@linfit - y))[mask]
+            if includeExtrapenalty:
+                for penalty in extrapenalty_:
+                    res = np.concatenate((res,np.atleast_1d(penalty(pnonlin,linfit))))
+            if includeRegularization:
+                res = np.concatenate((res,_penalty_augmentation(alpha, L, linfit[~lin_frozen],'residual')))
+            return res
+
+        # Jacobian (non-linear part), at fixed linear parameters. The Gauss-Newton covariance from
+        # J = [∂r/∂θ, ∂r/∂x] is then that of (θ,x). The Jacobian of the variable-projection residual,
+        # with x re-solved at each θ, would give the covariance of (θ, x - (dx/dθ)θ) instead.
+        Jnonlin = Jacobian(residuals_fixedlin,nonlinfit,lb,ub)
+        # Jacobian (linear part). A single linear parameter has no trapezoid area, so its magnitude is used instead.
+        scale = np.trapezoid(linfit,np.arange(Nlin)) if Nlin>1 else np.sum(np.abs(linfit))
+        if scale==0 or not np.isfinite(scale):
+            scale = 1
+        Jlin = (weights[:,np.newaxis]*_Amodel(nonlinfit))[mask,:]
         if includeExtrapenalty:
-            for penalty in extrapenalty:
+            for penalty in extrapenalty_:
                 Jlin = np.concatenate((Jlin, Jacobian(lambda plin: penalty(nonlinfit,plin),linfit,lbl,ubl)))
         if includeRegularization:
-            Jlin = np.concatenate((Jlin, _penalty_augmentation(alpha, L, linfit,'Jacobian')))
+            # L acts on the unfrozen linear parameters only
+            Jreg = np.zeros((np.shape(L)[0],Nlin))
+            Jreg[:,~lin_frozen] = alpha*L
+            Jlin = np.concatenate((Jlin, Jreg))
         Jlin *= scale
         # Full Jacobian
         J = np.concatenate((Jnonlin,Jlin),axis=1)
+        # Frozen parameters are not fitted: zero columns leave them out of the covariance of the others
+        frozen = np.concatenate([nonlin_frozen,lin_frozen])
+        J[:,frozen] = 0
 
-        # Calculate the heteroscedasticity consistent covariance matrix
-        covmatrix = hccm(J, res)
+        # Factor F of the heteroscedasticity consistent covariance matrix C = F Fᵀ
+        covfactor = _hccm_factor(J, res)
 
         # Get combined parameter sets and boundaries
         parfit = np.concatenate((nonlinfit, linfit))
         lbs = np.concatenate((lb, lbl))
         ubs = np.concatenate((ub, ubl))
 
-        # Account for scale of linear parameters since covariance matrix is scale invariant
-        covmatrix[np.ix_(lin_subset,lin_subset)] *= scale**2
-        
-        # Set rows/columns corresponding to frozen parameters to zero
-        frozen = np.concatenate([nonlin_frozen,lin_frozen])
-        covmatrix[frozen,:] = 0
-        covmatrix[:,frozen] = 0
+        # The linear columns of J were multiplied by scale, i.e. F holds the covariance of
+        # linfit/scale: scaling their rows by scale scales the linear block by scale² and
+        # the non-linear/linear cross-covariances by scale
+        covfactor[lin_subset,:] *= scale
+
+        # Frozen parameters have no uncertainty: zero rows give zero rows and columns of C
+        covfactor[frozen,:] = 0
 
         # Construct the uncertainty quantification object
-        paramuq = UQResult('moment', parfit, covmatrix, lbs, ubs)
+        paramuq = UQResult._from_covfactor(parfit, covfactor, lbs, ubs)
 
         # Split the uncertainty quantification of nonlinear/linear parts
         paramuq_nonlin = uq_subset(paramuq,nonlin_subset,lb,ub)

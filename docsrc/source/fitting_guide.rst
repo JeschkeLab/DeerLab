@@ -73,7 +73,7 @@ The number of datasets must match the number of responses returned by the model.
 Adding regularization
 ---------------------
 
-DeerLab includes the possibility to impose (Tikhonov) regularization based on the smoothness of the linear parameters in the model. By default, DeerLab will automatically check the condition number of the matrix returned by the non-linear part of the model and determine whether it is well-conditioned or not. If the matrix is ill-conditioned, the program will automatically enforce regularization upon the linear parameters. 
+DeerLab includes the possibility to impose (Tikhonov) regularization based on the smoothness of the linear parameters in the model. By default, DeerLab regularizes models with a vector of linear parameters, such as a non-parametric distance distribution, if the problem is ill-conditioned: it checks the condition number of the matrix returned by the non-linear part of the model at the start values. Models with only scalar linear parameters, such as the amplitudes of a parametric multi-Gaussian distribution, are not regularized by default, since a smoothness penalty across unrelated amplitudes has no physical meaning.
 Regularization can be manually switched on/off via the ``reg`` keyword argument ::
 
     # Enforce regularization 
