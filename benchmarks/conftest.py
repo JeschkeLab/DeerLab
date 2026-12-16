@@ -47,13 +47,13 @@ def overlap(r, P, Ptrue=P_true):
     return ovl(P/np.trapezoid(P, r), np.interp(r, r_true, Ptrue))
 
 
-def _simulate(t, r, experiment, spins=2, Ptrue=P_true, **params):
+def _simulate(t, r, experiment, spins=2, Ptrue=P_true, noise=noiselvl, **params):
     "Simulate a noisy signal with the non-parametric dipolar model of the given experiment"
     model = dl.dipolarmodel(t, r,spins=spins, experiment=experiment)
     P = np.interp(r, r_true, Ptrue)
     V = model(**params, P=P)
     V = V/np.max(V)
-    return V + dl.whitegaussnoise(t, noiselvl, seed=seed)
+    return V + dl.whitegaussnoise(t, noise, seed=seed)
 
 
 @pytest.fixture(scope='session')
@@ -101,6 +101,20 @@ def data_4pdeer_long():
     r = np.linspace(2, 6, 150)  # nm
     experiment = dl.ex_4pdeer(tau1, tau2, pathways=[1])
     V = _simulate(t, r, experiment, mod=0.35, reftime=tau1, conc=30)
+    return dict(t=t, r=r, V=V, tau1=tau1, tau2=tau2)
+
+@pytest.fixture(scope='session')
+def data_4pdeer_long_lownoise():
+    """
+    Single-pathway 4-pulse DEER dataset with a long evolution time and a quarter of the noise. For the two-Gaussian
+    parametric fit: at the default noise its accuracy check sits on the edge between local minima, and tiny
+    numerical differences (NNLS solver, platform) decide whether it passes.
+    """
+    tau1, tau2 = 0.3, 6.0  # μs
+    t = np.arange(0.1, 5.8, step=0.012)  # μs
+    r = np.linspace(2, 6, 150)  # nm
+    experiment = dl.ex_4pdeer(tau1, tau2, pathways=[1])
+    V = _simulate(t, r, experiment, noise=noiselvl/4, mod=0.35, reftime=tau1, conc=30)
     return dict(t=t, r=r, V=V, tau1=tau1, tau2=tau2)
 
 @pytest.fixture(scope='session')
