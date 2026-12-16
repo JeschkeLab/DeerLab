@@ -1,6 +1,7 @@
 
 from deerlab.utils import assert_docstring
 import numpy as np
+import scipy.linalg
 from deerlab import dipolarkernel, regoperator, selregparam, whitegaussnoise
 from deerlab.dd_models import dd_gauss,dd_gauss2
 from deerlab.utils import assert_docstring
@@ -154,18 +155,22 @@ def test_rgcv_functional(dataset, design_matrix, regularization_matrix):
     assert np.isclose(functional, reference)
 # ======================================================================
 
+@pytest.mark.parametrize('N, n, alpha', [(100, 80, 0.05), (50, 300, 1e-7)], ids=['N>n', 'N<n'])
 @pytest.mark.parametrize('criterion', ['cv','gcv','rgcv','srgcv','aic','bic','aicc','rm','mcl'])
-def test_hat_matrix_functionals(criterion, dataset, design_matrix, regularization_matrix):
-    "Check the selection functionals computed without the hat matrix against their definitions with the N×N hat matrix"
+def test_hat_matrix_functionals(criterion, N, n, alpha):
+    "Check the selection functionals against their definitions with the N×N hat matrix, for more and for fewer data points than linear parameters"
     from deerlab.selregparam import _evalalpha
-    y = dataset + whitegaussnoise(t,0.01,seed=1)
-    A, L, alpha, noiselvl = design_matrix, regularization_matrix, 0.05, 0.01
-    weights = np.linspace(0.5,2,len(y))
+    t, r = np.linspace(0,5,N), np.linspace(2,5,n)
+    A, L, noiselvl = dipolarkernel(t,r), regoperator(r,2,includeedges=True), 0.01
+    y = A@dd_gauss(r,3,0.2) + whitegaussnoise(t,noiselvl,seed=1)
+    weights = np.linspace(0.5,2,N)
     wA = weights[:,np.newaxis]*A
     solver = lambda AtA, Aty: np.linalg.solve(AtA, Aty)
-    pA = np.linalg.inv(wA.T@wA + alpha**2*L.T@L)@wA.T
-    H = wA@pA
-    N = len(y)
+    # Reference without inverting AᵀA + α²LᵀL, which is ill-conditioned for N < n and small α:
+    # with [wA; αL] = QR and Q₁ the first N rows of Q, H = Q₁Q₁ᵀ and pA = R⁻¹Q₁ᵀ
+    Q, R = np.linalg.qr(np.vstack([wA, alpha*L]))
+    pA = scipy.linalg.solve_triangular(R, Q[:N].T)
+    H = Q[:N]@Q[:N].T
     res = weights*(A@pA@(weights*y) - y)
     RSS, trH = np.sum(res**2), np.trace(H)
     reference = {

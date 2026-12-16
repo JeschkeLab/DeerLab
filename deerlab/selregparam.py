@@ -209,16 +209,8 @@ def _evalalpha(alpha,y,A,L,solver,selmethod,noiselvl,weights):
     # Solve linear LSQ problem
     P = solver(AtAreg,Aty)
 
-    # The influence (hat) matrix H = A (AᵀA + α²LᵀL)⁻¹ Aᵀ is N×N, but has rank at most n (number of
-    # linear parameters). The criteria only need its trace, diagonal and Frobenius products, which are
-    # computed from the n×n matrices below instead, using tr(XY) = tr(YX):
-    #   Minv = (AᵀA + α²LᵀL)⁻¹, with the least-squares solution if the normal-equations matrix is
-    #          numerically singular, e.g. for a zero column of the design matrix
-    #   Z    = Minv AᵀA, so that tr(H) = tr(Z) and tr(H·H) = tr(Z·Z)
     if selmethod in ('cv','gcv','rgcv','srgcv','aic','bic','aicc','mcl'):
-        Minv = dl.solvers._solve(AtAreg, np.eye(np.shape(A)[1]))
-        Z = Minv@AtA
-        trH = np.trace(Z)
+        trH, trH2, trpA2, diagH = _influence_quantities(AtA, AtAreg, wA, diag=selmethod=='cv')
 
     # Residual term
     residuals = weights*(A@P - y)
@@ -234,8 +226,6 @@ def _evalalpha(alpha,y,A,L,solver,selmethod,noiselvl,weights):
 
     # Cross validation (CV)
     if  selmethod =='cv': 
-        # diag(H)ᵢ = aᵢ Minv aᵢᵀ, with aᵢ the i-th row of A
-        diagH = np.einsum('ij,ij->i', wA@Minv, wA)
         f_ = sum(abs(residuals/(np.ones(N) - diagH))**2)
             
     # Generalized Cross Validation (GCV)
@@ -245,14 +235,12 @@ def _evalalpha(alpha,y,A,L,solver,selmethod,noiselvl,weights):
     # Robust Generalized Cross Validation (rGCV)
     elif  selmethod =='rgcv': 
         tuning = 0.9
-        # tr(H·H) = tr(Z·Z), computed as the sum of Z∘Zᵀ
-        f_ = Residual**2/((1 - trH/N)**2)*(tuning + (1 - tuning)*np.sum(Z*Z.T)/N)
+        f_ = Residual**2/((1 - trH/N)**2)*(tuning + (1 - tuning)*trH2/N)
             
     # Strong Robust Generalized Cross Validation (srGCV)
     elif  selmethod =='srgcv':
         tuning = 0.8
-        # tr(pAᵀpA) of the pseudoinverse pA = Minv Aᵀ: tr(Minv AᵀA Minv) = tr(Z·Minv)
-        f_ = Residual**2/((1 - trH/N)**2)*(tuning + (1 - tuning)*np.sum(Z*Minv.T)/N)
+        f_ = Residual**2/((1 - trH/N)**2)*(tuning + (1 - tuning)*trpA2/N)
             
     # Akaike information criterion (AIC)
     elif  selmethod =='aic': 
@@ -272,8 +260,8 @@ def _evalalpha(alpha,y,A,L,solver,selmethod,noiselvl,weights):
     # Residual method (RM)
     elif  selmethod =='rm':
         # Aᵀ(I - H) = Aᵀ - (Aᵀ wA)(AᵀA + α²LᵀL)⁻¹ wAᵀ (n×N), with the unweighted Aᵀ and the weighted H.
-        # It is nearly zero at small α, so it is formed from a solve with wAᵀ (not from Minv, which loses
-        # digits there) and before taking its norm (expanding the norm into traces cancels catastrophically)
+        # It is nearly zero at small α, so it is formed from a solve with wAᵀ (not from (AᵀA + α²LᵀL)⁻¹, which
+        # loses digits there) and before taking its norm (expanding the norm into traces cancels catastrophically)
         scale = A.T - (A.T@wA)@dl.solvers._solve(AtAreg, wA.T)
         f_ = Residual**2/np.linalg.norm(scale)
 
@@ -316,3 +304,33 @@ def _evalalpha(alpha,y,A,L,solver,selmethod,noiselvl,weights):
 
     return functional, Residual, Penalty, alpha  
 #=========================================================           
+
+
+#=========================================================
+def _influence_quantities(AtA, AtAreg, wA, diag=False):
+    """
+    tr(H), tr(H·H), tr(pAᵀpA) and, if ``diag``, diag(H) of the influence (hat) matrix H = wA pA, with the
+    pseudoinverse pA = (AᵀA + α²LᵀL)⁻¹ wAᵀ (A weighted). (AᵀA + α²LᵀL)⁻¹ is the least-squares solution if
+    the normal-equations matrix is numerically singular, e.g. for a zero column of the design matrix.
+
+    H is N×N (N data points) with rank at most n (n linear parameters). For N > n, the quantities are
+    computed from n×n matrices instead, using tr(XY) = tr(YX): with Minv = (AᵀA + α²LᵀL)⁻¹ and
+    Z = Minv AᵀA, tr(H) = tr(Z), tr(H·H) = tr(Z·Z), tr(pAᵀpA) = tr(Z·Minv) and diag(H)ᵢ = aᵢ Minv aᵢᵀ.
+    For N ≤ n, H is the smaller matrix. Minv would also be inaccurate there: AᵀA has rank at most N < n,
+    so AᵀA + α²LᵀL is nearly singular at small α.
+    """
+    N, n = np.shape(wA)
+    if N > n:
+        Minv = dl.solvers._solve(AtAreg, np.eye(n))
+        Z = Minv@AtA
+        # Traces of products as sums of element-wise products: tr(XY) = Σ X∘Yᵀ
+        trH, trH2, trpA2 = np.trace(Z), np.sum(Z*Z.T), np.sum(Z*Minv.T)
+        diagH = np.einsum('ij,ij->i', wA@Minv, wA) if diag else None
+    else:
+        pA = dl.solvers._solve(AtAreg, wA.T)
+        H = wA@pA
+        # tr(H·H) = Σ H∘H, since H is symmetric
+        trH, trH2, trpA2 = np.trace(H), np.sum(H*H), np.sum(pA*pA)
+        diagH = np.diag(H)
+    return trH, trH2, trpA2, diagH
+#=========================================================
