@@ -9,7 +9,9 @@ import deerlab as dl
 from deerlab.classes import UQResult
 from deerlab.fitresult import FitResult
 from deerlab.blasthreads import limit_blas_threads
-from deerlab.utils import multistarts, _hccm_factor, parse_multidatasets, goodness_of_fit, Jacobian
+from deerlab.utils import multistarts, _hccm_factor, parse_multidatasets, goodness_of_fit, Jacobian, _ProgressParallel
+from joblib import delayed
+import warnings
 import time
 
 # Optional NNLS solver packages. cvxopt bundles its own BLAS library (e.g. OpenBLAS on Windows):
@@ -328,7 +330,7 @@ def _insertfrozen(parfit,parfrozen,frozen):
 def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver='cvx', reg='auto', weights=None, verbose=0,
           regparam='aic', regparamrange=None, multistart=1, regop=None, alphareopt=1e-3, extrapenalty=None, subsets=None,
           ftol=1e-8, xtol=1e-8, max_nfev=1e8, lin_tol=1e-15, lin_maxiter=1e4, noiselvl=None, lin_frozen=None, mask=None,
-          nonlin_frozen=None, uq=True, modeluq=False):
+          nonlin_frozen=None, uq=True, modeluq=False, cores=1, seed=None):
     r""" Separable non-linear least squares (SNLLS) solver
 
     Fits a linear set of parameters `\theta_\mathrm{lin}` and non-linear parameters `\theta_\mathrm{nonlin}`
@@ -438,8 +440,20 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         Array of weighting coefficients for the individual signals in global fitting.
         If not specified all datasets are weighted inversely proportional to their noise levels.
 
-    multistart : int scalar, optional
-        Number of starting points for global optimization, the default is ``1``.
+    multistart : int scalar or array_like, optional
+        Number of start points for a multi-start search of the global minimum, the default is ``1``.
+        The first start point is ``par0``. The others are a Latin hypercube sample of the non-linear
+        parameters with finite lower and upper bounds, within these bounds (see ``seed``). Alternatively,
+        an array of shape ``(Nstarts, Nnonlin)`` with explicit start points, one per row. A start that
+        raises an error is skipped with a warning. The results of all starts are returned in ``multistart``.
+
+    cores : int scalar, optional
+        Number of CPU cores/processes for running the multi-start fits in parallel. If ``cores=1``
+        (default), they run in series. If ``cores=-1``, all available CPUs are used.
+
+    seed : int scalar, optional
+        Seed of the Latin hypercube sample of multi-start points. By default, a fixed seed is used,
+        so that the start points are reproducible.
 
     xtol : float scalar, optional
         Tolerance for termination by the change of the independent variables. Default is 1e-8. The optimization process is stopped when ``norm(dx) < xtol * (xtol + norm(x))``.
@@ -527,9 +541,13 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         Vector of residuals at the solution.
     noiselvl : ndarray
         Estimated or user-given noise standard deviations.
+    multistart : dict
+        Results of all starts, only if more than one start was run: ``par0``, ``nonlin`` and ``lin`` (one row
+        per start), ``cost``, ``success``, ``message``, ``nfev`` (one entry per start), and ``best``, the index
+        of the start with the lowest cost, whose results are returned. A failed start has an infinite cost.
     """
 
-    if verbose>0: 
+    if verbose>0:
         print(f'{timestamp()} Preparing the SNLLS analysis...')
     
     # Ensure that all arrays are numpy.nparray
@@ -624,19 +642,24 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     else: 
         includeRegularization = False
 
-    # Pre-allocate nonlocal variables
-    check = False
-    regparam_prev = 0
-    par_prev = [0]*len(par0_red)
-    alpha = None
-    xfit = np.zeros(Nlin)
-    A_prev = None
+    def new_state():
+    #===========================================================================
+        """
+        Solver state of one least-squares run: the design matrix, linear parameters and
+        regularization parameter at the last evaluated point, and what is needed to re-select
+        the regularization parameter only after a large enough change of the non-linear
+        parameters. It is passed explicitly, so that each multistart run, in series or in a
+        worker process, has its own.
+        """
+        return dict(check=False, par_prev=None, regparam_prev=0, xfit=np.zeros(Nlin), alpha=None, A=None,
+                    alpha_stats={'alphas_evaled':[],'functional':[],'residuals':[],'penalties':[]})
+    #===========================================================================
 
     if verbose>0: 
         print(f'{timestamp()} Preparations completed.')
 
 
-    def linear_problem(y,A,optimize_alpha,alpha):
+    def linear_problem(y,A,optimize_alpha,alpha,alpha_stats=None):
     #===========================================================================
         """
         Linear problem
@@ -663,10 +686,11 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
                                         weights=weights[mask], regop=L, noiselvl=noiselvl,
                                         searchrange=regparamrange,full_output=True)
             alpha = output[0]
-            alpha_stats['alphas_evaled'] = output[1]
-            alpha_stats['functional'] = output[2]
-            alpha_stats['residuals'] = output[3]
-            alpha_stats['penalties'] = output[4]
+            if alpha_stats is not None:
+                alpha_stats['alphas_evaled'] = output[1]
+                alpha_stats['functional'] = output[2]
+                alpha_stats['residuals'] = output[3]
+                alpha_stats['penalties'] = output[4]
             
 
         # Components for linear least-squares
@@ -706,22 +730,18 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         return np.maximum(0,Ndof)
     #===========================================================================
 
-    def ResidualsFcn(p):
+    def ResidualsFcn(p,state):
     #===========================================================================
         """
         Residuals function
         ------------------
         Provides vector of residuals, which is the objective function for the
-        non-linear least-squares solver. 
+        non-linear least-squares solver. Updates the solver state (see new_state).
         """
-
-        nonlocal par_prev, check, regparam_prev, xfit, alpha, alpha_stats, A_prev
-
-
 
         # Non-linear model evaluation
         A = Amodel(p)
-        A_prev = A
+        state['A'] = A
 
         # Check whether optimization of the regularization parameter is needed
         if includeRegularization :
@@ -729,15 +749,15 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
                 if Nnonlin_notfrozen>0:
                     # If the parameter vector has not changed by much...
                     # (relative change for |p|>=1, absolute change below, as in the finite-difference steps of least_squares)
-                    if check and np.all(np.abs(p - par_prev) <= alphareopt*np.maximum(np.abs(p),1)):
+                    if state['check'] and np.all(np.abs(p - state['par_prev']) <= alphareopt*np.maximum(np.abs(p),1)):
                         # ...use the alpha optimized in the previous iteration
                         optimize_alpha = False
-                        alpha = regparam_prev
+                        alpha = state['regparam_prev']
                     else:
                         # ...otherwise optimize with current settings
                         alpha = regparam
                         optimize_alpha = True
-                        check = True
+                        state['check'] = True
                 else:
                     alpha = regparam
                     optimize_alpha = True
@@ -746,15 +766,15 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
                 alpha = regparam
                 optimize_alpha = False
             # Store current iteration data for next one
-            par_prev = p
-            regparam_prev = alpha
+            state['par_prev'] = p
+            state['regparam_prev'] = alpha
         else:
             # Non-linear operator without penalty
             optimize_alpha = False
             alpha = 0
 
-        xfit,alpha = linear_problem(y,A,optimize_alpha,alpha)
-        regparam_prev = alpha
+        xfit,alpha = linear_problem(y,A,optimize_alpha,alpha,state['alpha_stats'])
+        state['xfit'], state['alpha'], state['regparam_prev'] = xfit, alpha, alpha
 
         return residuals_at(p,A,xfit,alpha)
     #===========================================================================
@@ -801,7 +821,8 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         return np.sum(residuals_at(p,A,x,alpha)**2)
     #===========================================================================
 
-    alpha_stats = {'alphas_evaled':[],'functional':[],'residuals':[],'penalties':[]}
+    state = new_state()
+    multistart_results = None
 
     # -------------------------------------------------------------------
     #  Only linear parameters
@@ -821,10 +842,10 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
             optimize_alpha = False
 
         # Solve the linear LSQ problem
-        linfit, alpha = linear_problem(y,Amodel(None),optimize_alpha,alpha)
+        linfit, alpha = linear_problem(y,Amodel(None),optimize_alpha,alpha,state['alpha_stats'])
         
         # Compute the residual
-        res = ResidualsFcn(None)
+        res = ResidualsFcn(None,state)
 
         fvals = np.sum(res**2)
         nonlinfit = None
@@ -837,41 +858,86 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         if verbose>0: 
             print(f'{timestamp()} Non-linear least-squares routine in progress...')
 
-        # Preprare multiple start global optimization if requested
-        if multistart > 1 and not nonLinearBounded:
-            raise TypeError('Multistart optimization cannot be used with unconstrained non-linear parameters.')
-        multiStartPar0 = multistarts(multistart, par0_red, lb_red, ub_red)
+        # Start points. Each start solves the same SNLLS problem: only the initial guess of the
+        # non-linear parameters differs (multi-start search for the global minimum).
+        if np.ndim(multistart)==2:
+            starts = np.asarray(multistart,dtype=float)
+            if starts.shape[1]!=Nnonlin:
+                raise ValueError(f'The multistart start points must have {Nnonlin} elements (one per non-linear parameter), not {starts.shape[1]}.')
+            starts = starts[:,~nonlin_frozen]
+            if np.any(starts<lb_red) or np.any(starts>ub_red):
+                raise ValueError('The multistart start points must be within the bounds.')
+        else:
+            starts = multistarts(int(multistart),par0_red,lb_red,ub_red,seed=seed)
 
-        # Pre-allocate containers for multi-start run
-        fvals, nonlinfits, linfits, sols = [],[],[],[]
+        def run_start(p0):
+        #-----------------------------------------------------------------------
+            "Non-linear least-squares fit from one start point, with its own solver state"
+            state = new_state()
+            sol = least_squares(ResidualsFcn, p0, kwargs={'state':state}, bounds=(lb_red, ub_red), max_nfev=int(max_nfev), xtol=xtol, ftol=ftol, verbose=verbose)
+            # Linear parameters at the solution (not at the last evaluated point). The regularization
+            # parameter of the last evaluated point is kept: re-selecting it here would cost a full search.
+            state['par_prev'] = sol.x
+            res = ResidualsFcn(sol.x,state)
+            return dict(par0=p0, nonlin=sol.x, lin=state['xfit'], state=state,
+                        cost=np.sum(res**2)/len(res), success=sol.success, message=sol.message, nfev=sol.nfev, error=None)
+        #-----------------------------------------------------------------------
 
-        # Multi-start global optimization
-        for par0 in multiStartPar0:
+        def run_start_safe(p0):
+        #-----------------------------------------------------------------------
+            "As run_start, but a start that raises an error is recorded as failed"
+            try:
+                return run_start(p0)
+            except Exception as error:
+                return dict(par0=p0, nonlin=np.full(len(p0),np.nan), lin=np.full(Nlin,np.nan), state=None,
+                            cost=np.inf, success=False, message=str(error), nfev=0, error=repr(error))
+        #-----------------------------------------------------------------------
 
-            # Run the non-linear solver
-            sol = least_squares(ResidualsFcn, par0, bounds=(lb_red, ub_red), max_nfev=int(max_nfev), xtol=xtol, ftol=ftol, verbose=verbose)
-            nonlinfits.append(sol.x)
-            linfits.append(xfit)
-            fvals.append(2*sol.cost) # least_squares uses 0.5*sum(residual**2)          
-            sols.append(sol)
+        if len(starts)==1:
+            # A single start raises its errors as they are
+            records = [run_start(starts[0])]
+        elif cores==1:
+            records = [run_start_safe(p0) for p0 in starts]
+        else:
+            records = _ProgressParallel(n_jobs=cores,total=len(starts),use_tqdm=verbose>0)(delayed(run_start_safe)(p0) for p0 in starts)
 
-        # Find global minimum from multiple runs
-        globmin = np.argmin(fvals)
-        linfit = linfits[globmin]
-        nonlinfit = nonlinfits[globmin]
-        fvals = np.min(fvals)
-            
+        # Find the global minimum among the starts that did not fail
+        failed = [record for record in records if record['error'] is not None]
+        if len(failed)==len(records):
+            raise RuntimeError(f'All {len(records)} multistart runs failed. First error: {failed[0]["error"]}')
+        if len(failed)>0:
+            warnings.warn(f'{len(failed)} of {len(records)} multistart runs failed and were skipped. First error: {failed[0]["error"]}')
+        costs = np.array([record['cost'] for record in records])
+        globmin = int(np.argmin(costs))
+        best = records[globmin]
+        nonlinfit, linfit = best['nonlin'], best['lin']
+        # Solver state of the best start, so that the evaluation at the solution below uses its regularization parameter
+        state = best['state']
+
+        # Results of all starts
+        if len(records)>1:
+            multistart_results = dict(
+                par0 = np.array([_insertfrozen(record['par0'],nonlin_parfrozen,nonlin_frozen) for record in records]),
+                nonlin = np.array([_insertfrozen(record['nonlin'],nonlin_parfrozen,nonlin_frozen) for record in records]),
+                lin = np.array([record['lin'] for record in records]),
+                cost = costs,
+                success = np.array([record['success'] for record in records]),
+                message = [record['message'] for record in records],
+                nfev = np.array([record['nfev'] for record in records]),
+                best = globmin)
+
     # Insert frozen parameters back into the nonlinear parameter vector  
     if nonlinfit is not None: 
-        par_prev = nonlinfit.copy()
+        state['par_prev'] = nonlinfit.copy()
     nonlinfit = _insertfrozen(nonlinfit,nonlin_parfrozen,nonlin_frozen)
 
     # Compute the fit residual
-    _ResidualsFcn = lambda nonlinfit: ResidualsFcn(_unfrozen_subset_inv(nonlinfit,nonlin_frozen))
+    _ResidualsFcn = lambda nonlinfit: ResidualsFcn(_unfrozen_subset_inv(nonlinfit,nonlin_frozen),state)
     res = _ResidualsFcn(nonlinfit)
     fvals = np.sum(res**2)/len(res)
+    alpha, alpha_stats = state['alpha'], state['alpha_stats']
     # Effective number of linear parameters at the solution
-    Ndof_lin = linear_dof(A_prev,alpha)
+    Ndof_lin = linear_dof(state['A'],alpha)
 
     if verbose>0: 
         print(f'{timestamp()} Least-squares routine finished.')
@@ -1028,9 +1094,12 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     # return FitResult(y=ys, mask=mask, nonlin=nonlinfit, lin=linfit, param=parfit, model=modelfit, nonlinUncert=paramuq_nonlin,
     #                  linUncert=paramuq_lin, paramUncert=paramuq, modelUncert=modelfituq, regparam=alpha, plot=plotfcn,
     #                  stats=stats, cost=fvals, residuals=res, noiselvl=noiselvl, regparam_stats=alpha_stats)
-    return FitResult(y=ys, mask=mask, nonlin=nonlinfit, lin=linfit, param=parfit, model=modelfit, nonlinUncert=paramuq_nonlin,
-                    linUncert=paramuq_lin, paramUncert=paramuq, modelUncert=modelfituq, regparam=alpha,
-                    stats=stats, cost=fvals, residuals=res, noiselvl=noiselvl, regparam_stats=alpha_stats, __plot_inputs=plot_inputs)
+    result = FitResult(y=ys, mask=mask, nonlin=nonlinfit, lin=linfit, param=parfit, model=modelfit, nonlinUncert=paramuq_nonlin,
+                     linUncert=paramuq_lin, paramUncert=paramuq, modelUncert=modelfituq, regparam=alpha,
+                     stats=stats, cost=fvals, residuals=res, noiselvl=noiselvl, regparam_stats=alpha_stats, __plot_inputs=plot_inputs)
+    if multistart_results is not None:
+        result.multistart = multistart_results
+    return result
 # ===========================================================================================
 
 
