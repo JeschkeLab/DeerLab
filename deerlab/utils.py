@@ -642,7 +642,7 @@ def isnumeric(obj):
 #===============================================================================
 
 #===============================================================================
-def multistarts(n,x0,lb,ub,select=None,grids=None,seed=None,screen=0,cost=None):
+def multistarts(n,x0,lb,ub,select=None,grids=None,seed=None):
     r"""
     Generate multiple starting points
 
@@ -665,17 +665,10 @@ def multistarts(n,x0,lb,ub,select=None,grids=None,seed=None,screen=0,cost=None):
         finite lower and upper bound. A selected parameter with an infinite bound needs a grid.
     grids : list of array_like, optional
         Values of each selected parameter, in the order of ``select``. The start points are ``x0``
-        plus the full grid of these values. Cannot be combined with ``n`` or ``screen``.
+        plus the full grid of these values. Cannot be combined with ``n``.
     seed : int or numpy.random.Generator, optional
         Seed of the Latin hypercube sample. By default, a fixed seed, so that the start points
         are reproducible.
-    screen : int, optional
-        Screening factor. If larger than zero, ``screen*(n-1)`` candidates are sampled, the reduced
-        cost of each one is computed with ``cost``, and the ``n-1`` candidates with the lowest cost
-        are kept. Default is ``0`` (no screening).
-    cost : callable, optional
-        Function ``cost(x)`` that returns the cost at a parameter vector ``x``. Needed if ``screen>0``.
-        A candidate for which it raises an error, or returns a non-finite value, gets an infinite cost.
 
     Returns
     -------
@@ -700,8 +693,8 @@ def multistarts(n,x0,lb,ub,select=None,grids=None,seed=None,screen=0,cost=None):
 
     # Full grid of given values
     if grids is not None:
-        if n is not None or screen>0:
-            raise ValueError('Start points from grids cannot be combined with a number of start points or with screening.')
+        if n is not None:
+            raise ValueError('Start points from grids cannot be combined with a number of start points.')
         if len(grids) != len(select):
             raise ValueError(f'One grid per selected parameter is needed ({len(select)} selected, {len(grids)} grids given).')
         grid = np.array(list(itertools.product(*[np.atleast_1d(g).astype(float) for g in grids])))
@@ -719,29 +712,52 @@ def multistarts(n,x0,lb,ub,select=None,grids=None,seed=None,screen=0,cost=None):
     unbounded = select[~finite[select]]
     if len(unbounded)>0:
         raise ValueError(f'The selected parameter(s) at position(s) {list(unbounded)} have an infinite bound. Give a grid for them.')
-    if screen>0 and cost is None:
-        raise ValueError('Screening needs a cost function.')
 
     # Latin hypercube sample within the bounds of the selected parameters: along each
-    # parameter, every one of the equal strata of its range holds exactly one candidate
+    # parameter, every one of the equal strata of its range holds exactly one start point
     rng = np.random.default_rng(0 if seed is None else seed)
-    Ncandidates = (n-1)*screen if screen>0 else n-1
-    sample = qmc.LatinHypercube(d=len(select),rng=rng).random(Ncandidates)
-    candidates = np.tile(x0,(Ncandidates,1))
-    candidates[:,select] = qmc.scale(sample,lb[select],ub[select])
+    sample = qmc.LatinHypercube(d=len(select),rng=rng).random(n-1)
+    starts = np.tile(x0,(n,1))
+    starts[1:,select] = qmc.scale(sample,lb[select],ub[select])
+    return starts
+#===============================================================================
 
-    # Screening: keep the candidates with the lowest reduced cost
-    if screen>0:
-        costs = np.full(Ncandidates,np.inf)
-        for k,candidate in enumerate(candidates):
-            try:
-                costs[k] = cost(candidate)
-            except Exception:
-                pass
-        costs[~np.isfinite(costs)] = np.inf
-        candidates = candidates[np.argsort(costs,kind='stable')[:n-1]]
+#===============================================================================
+def screenstarts(starts,cost,n):
+    r"""
+    Screen candidate start points by their cost
 
-    return np.vstack([x0,candidates])
+    Keeps the first start point (the initial point) and the ``n-1`` other candidates with the
+    lowest cost, in order of increasing cost.
+
+    Parameters
+    ----------
+    starts : array_like
+        Candidate start points, of shape ``(Ncandidates, Nparam)``. The first row is always kept.
+    cost : callable
+        Function ``cost(x)`` that returns the cost at a parameter vector ``x``. A candidate for
+        which it raises an error, or returns a non-finite value, gets an infinite cost.
+    n : int
+        Number of start points to keep, the first one included.
+
+    Returns
+    -------
+    starts : ndarray
+        The kept start points, of shape ``(min(n,Ncandidates), Nparam)``.
+    """
+    starts = np.atleast_2d(starts)
+    if n<1:
+        raise ValueError('The number of start points to keep must be n>=1.')
+    candidates = starts[1:]
+    costs = np.full(len(candidates),np.inf)
+    for k,candidate in enumerate(candidates):
+        try:
+            costs[k] = cost(candidate)
+        except Exception:
+            pass
+    costs[~np.isfinite(costs)] = np.inf
+    keep = np.argsort(costs,kind='stable')[:n-1]
+    return np.vstack([starts[:1],candidates[keep]])
 #===============================================================================
 
 # pytest is only needed by the test helper skip_on (install via `pip install -e . --group test`)

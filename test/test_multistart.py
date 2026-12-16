@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from deerlab.utils import multistarts
+from deerlab.utils import multistarts, screenstarts
 
 # Fixtures
 # ----------------------------------------------------------------------
@@ -139,11 +139,9 @@ def test_grids_infinite_bound():
 
 def test_grids_combined_error():
 # ======================================================================
-    "Check that grids cannot be combined with a number of starts or with screening"
+    "Check that grids cannot be combined with a number of starts, and need one grid per selected parameter"
     with pytest.raises(ValueError):
         multistarts(4, x0, lb, ub, select=[0], grids=[[1, 2]])
-    with pytest.raises(ValueError):
-        multistarts(None, x0, lb, ub, select=[0], grids=[[1, 2]], screen=10)
     with pytest.raises(ValueError):
         multistarts(None, x0, lb, ub, select=[0, 1], grids=[[1, 2]])
 # ======================================================================
@@ -151,17 +149,34 @@ def test_grids_combined_error():
 
 def test_screening_keeps_lowest_cost():
 # ======================================================================
-    "Check that screening keeps the candidates with the lowest cost, in order"
+    "Check that screening keeps the first start and the candidates with the lowest cost, in order"
     target = np.array([3.0, 0.5, 6.0, 0.8])
     cost = lambda x: np.sum(((x - target)/(ub - lb))**2)
-    n, screen = 5, 10
-    starts = multistarts(n, x0, lb, ub, screen=screen, cost=cost)
-    assert starts.shape == (n, 4)
+    candidates = multistarts(41, x0, lb, ub)
+    starts = screenstarts(candidates, cost, 5)
+    assert starts.shape == (5, 4)
     assert np.array_equal(starts[0], x0)
-    # Same candidates as the unscreened sample of the same size and seed
-    candidates = multistarts((n-1)*screen + 1, x0, lb, ub)[1:]
-    expected = candidates[np.argsort([cost(c) for c in candidates], kind='stable')[:n-1]]
+    expected = candidates[1:][np.argsort([cost(c) for c in candidates[1:]], kind='stable')[:4]]
     assert np.array_equal(starts[1:], expected)
+# ======================================================================
+
+
+def test_screening_keeps_first_start():
+# ======================================================================
+    "Check that the first start is kept even when its cost is the highest"
+    cost = lambda x: -np.sum(x)
+    candidates = multistarts(20, np.zeros(4) + 0.1, lb, ub)
+    starts = screenstarts(candidates, cost, 3)
+    assert np.array_equal(starts[0], candidates[0])
+# ======================================================================
+
+
+def test_screening_more_than_available():
+# ======================================================================
+    "Check that asking for more start points than candidates keeps all of them"
+    candidates = multistarts(4, x0, lb, ub)
+    starts = screenstarts(candidates, lambda x: x[0], 10)
+    assert starts.shape == (4, 4)
 # ======================================================================
 
 
@@ -172,14 +187,14 @@ def test_screening_failed_candidates():
         if x[0] < 5: raise np.linalg.LinAlgError('singular')
         if x[0] < 7: return np.nan
         return x[0]
-    starts = multistarts(4, x0, lb, ub, screen=20, cost=cost)
+    starts = screenstarts(multistarts(61, x0, lb, ub), cost, 4)
     assert np.all(starts[1:,0] >= 7)
 # ======================================================================
 
 
-def test_screening_needs_cost():
+def test_screening_invalid_n():
 # ======================================================================
-    "Check that screening without a cost function is an error"
+    "Check that keeping fewer than one start point is an error"
     with pytest.raises(ValueError):
-        multistarts(4, x0, lb, ub, screen=10)
+        screenstarts(multistarts(4, x0, lb, ub), lambda x: 0, 0)
 # ======================================================================
