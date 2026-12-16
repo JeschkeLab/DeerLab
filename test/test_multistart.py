@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from deerlab.utils import multistarts, screenstarts
+from deerlab.utils import multistarts
 
 # Fixtures
 # ----------------------------------------------------------------------
@@ -144,57 +144,4 @@ def test_grids_combined_error():
         multistarts(4, x0, lb, ub, select=[0], grids=[[1, 2]])
     with pytest.raises(ValueError):
         multistarts(None, x0, lb, ub, select=[0, 1], grids=[[1, 2]])
-# ======================================================================
-
-
-def test_screening_keeps_lowest_cost():
-# ======================================================================
-    "Check that screening keeps the first start and the candidates with the lowest cost, in order"
-    target = np.array([3.0, 0.5, 6.0, 0.8])
-    cost = lambda x: np.sum(((x - target)/(ub - lb))**2)
-    candidates = multistarts(41, x0, lb, ub)
-    starts = screenstarts(candidates, cost, 5)
-    assert starts.shape == (5, 4)
-    assert np.array_equal(starts[0], x0)
-    expected = candidates[1:][np.argsort([cost(c) for c in candidates[1:]], kind='stable')[:4]]
-    assert np.array_equal(starts[1:], expected)
-# ======================================================================
-
-
-def test_screening_keeps_first_start():
-# ======================================================================
-    "Check that the first start is kept even when its cost is the highest"
-    cost = lambda x: -np.sum(x)
-    candidates = multistarts(20, np.zeros(4) + 0.1, lb, ub)
-    starts = screenstarts(candidates, cost, 3)
-    assert np.array_equal(starts[0], candidates[0])
-# ======================================================================
-
-
-def test_screening_more_than_available():
-# ======================================================================
-    "Check that asking for more start points than candidates keeps all of them"
-    candidates = multistarts(4, x0, lb, ub)
-    starts = screenstarts(candidates, lambda x: x[0], 10)
-    assert starts.shape == (4, 4)
-# ======================================================================
-
-
-def test_screening_failed_candidates():
-# ======================================================================
-    "Check that candidates whose cost raises or is not finite are ranked last"
-    def cost(x):
-        if x[0] < 5: raise np.linalg.LinAlgError('singular')
-        if x[0] < 7: return np.nan
-        return x[0]
-    starts = screenstarts(multistarts(61, x0, lb, ub), cost, 4)
-    assert np.all(starts[1:,0] >= 7)
-# ======================================================================
-
-
-def test_screening_invalid_n():
-# ======================================================================
-    "Check that keeping fewer than one start point is an error"
-    with pytest.raises(ValueError):
-        screenstarts(multistarts(4, x0, lb, ub), lambda x: 0, 0)
 # ======================================================================

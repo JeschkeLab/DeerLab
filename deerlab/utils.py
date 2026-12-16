@@ -722,43 +722,6 @@ def multistarts(n,x0,lb,ub,select=None,grids=None,seed=None):
     return starts
 #===============================================================================
 
-#===============================================================================
-def screenstarts(starts,cost,n):
-    r"""
-    Screen candidate start points by their cost
-
-    Keeps the first start point (the initial point) and the ``n-1`` other candidates with the
-    lowest cost, in order of increasing cost.
-
-    Parameters
-    ----------
-    starts : array_like
-        Candidate start points, of shape ``(Ncandidates, Nparam)``. The first row is always kept.
-    cost : callable
-        Function ``cost(x)`` that returns the cost at a parameter vector ``x``. A candidate for
-        which it raises an error, or returns a non-finite value, gets an infinite cost.
-    n : int
-        Number of start points to keep, the first one included.
-
-    Returns
-    -------
-    starts : ndarray
-        The kept start points, of shape ``(min(n,Ncandidates), Nparam)``.
-    """
-    starts = np.atleast_2d(starts)
-    if n<1:
-        raise ValueError('The number of start points to keep must be n>=1.')
-    candidates = starts[1:]
-    costs = np.full(len(candidates),np.inf)
-    for k,candidate in enumerate(candidates):
-        try:
-            costs[k] = cost(candidate)
-        except Exception:
-            pass
-    costs[~np.isfinite(costs)] = np.inf
-    keep = np.argsort(costs,kind='stable')[:n-1]
-    return np.vstack([starts[:1],candidates[keep]])
-#===============================================================================
 
 # pytest is only needed by the test helper skip_on (install via `pip install -e . --group test`)
 try:

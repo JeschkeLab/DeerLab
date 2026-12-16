@@ -792,7 +792,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         solved exactly at θ (variable projection). p holds the unfrozen non-linear parameters.
 
         Unlike ResidualsFcn, alpha is never re-selected and the solver state is not changed,
-        so costs at different θ are comparable. Used to rank candidate start points.
+        so costs at different θ are comparable.
         """
         if not includeRegularization:
             alpha = 0
