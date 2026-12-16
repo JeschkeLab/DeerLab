@@ -6,7 +6,8 @@ from deerlab.fit import fit
 from deerlab.dipolarmodel import ExperimentInfo,dipolarpenalty, dipolarmodel, ex_4pdeer, ex_3pdeer,ex_fwd5pdeer, ex_rev5pdeer, ex_sifter, ex_ridme, ex_dqc
 from deerlab import dd_gauss,dd_gauss2,dd_gauss3,bg_hom3d,bg_exp,UQResult,whitegaussnoise
 from deerlab.utils import assert_docstring
-from pytest import fixture, raises 
+from pytest import fixture, raises
+from copy import deepcopy
 
 # ======================================================================
 def test_type(): 
@@ -457,7 +458,8 @@ def test_fit_parametric_zero_amplitude_column():
     V = dipolarmodel(t, r, experiment=experiment)(mod=0.35, reftime=0, conc=30, P=P) + whitegaussnoise(t, 0.01, seed=1)
     Vmodel = dipolarmodel(t, r, Pmodel=dd_gauss2, experiment=experiment)
     # The second Gaussian starts outside the distance range, so its amplitude column is exactly zero
-    Vmodel.mean2.set(par0=15)
+    # (its bounds are widened again: dipolarmodel bounds the mean to the distance range)
+    Vmodel.mean2.set(ub=20, par0=15)
     Vmodel.std2.set(par0=0.05)
     result = fit(Vmodel, V)
     assert np.isfinite(result.cost)
@@ -918,4 +920,36 @@ def test_link_records_linked_names_dipolar():
     Vmodel = link(dipolarmodel(tdeer,r,dd_gauss,bg_hom3d,experiment=experiment), lam=['lam1','lam2'])
     assert Vmodel.lam.linked == ('lam1','lam2')
     assert Vmodel.Bmodel.lam.linked == ('lam1','lam2')
+# ======================================================================
+
+
+def test_distance_positions_bounded_to_r():
+# ======================================================================
+    "Check that the means of a distance distribution are bounded to the distance range, and its widths are not"
+    r_ = np.linspace(1.5, 6, 80)
+    Vmodel = dipolarmodel(t, r_, Pmodel=dd_gauss2)
+    for name in ['mean1', 'mean2']:
+        assert getattr(Vmodel, name).lb == 1.5 and getattr(Vmodel, name).ub == 6
+    assert Vmodel.std1.lb == dd_gauss2.std1.lb and Vmodel.std1.ub == dd_gauss2.std1.ub
+    # The model template keeps its bounds
+    assert dd_gauss2.mean1.lb == 1 and dd_gauss2.mean1.ub == 20
+# ======================================================================
+
+
+def test_distance_positions_par0_moved_inside():
+# ======================================================================
+    "Check that a start value outside the distance range is moved inside the narrowed bounds"
+    Vmodel = dipolarmodel(t, np.linspace(3, 6, 80), Pmodel=dd_gauss2)
+    assert Vmodel.mean1.lb == 3 and Vmodel.mean1.par0 == 3  # par0 of mean1 is 2.5 in dd_gauss2
+    assert Vmodel.mean2.par0 == dd_gauss2.mean2.par0
+# ======================================================================
+
+
+def test_distance_positions_only_narrowed():
+# ======================================================================
+    "Check that narrower bounds than the distance range are kept"
+    Pmodel = deepcopy(dd_gauss2)
+    Pmodel.mean1.set(lb=2, ub=3)
+    Vmodel = dipolarmodel(t, np.linspace(1.5, 6, 80), Pmodel=Pmodel)
+    assert Vmodel.mean1.lb == 2 and Vmodel.mean1.ub == 3
 # ======================================================================

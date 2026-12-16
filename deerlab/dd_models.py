@@ -1079,6 +1079,44 @@ dd_wormgauss.std.set(description='Gaussian standard deviation', lb=0.01, ub=5, p
 dd_wormgauss.__doc__ = _dd_docstring(dd_wormgauss,notes) +  docstr_example('dd_wormgauss')
 
 
+#=======================================================================================
+#                           Positions on the distance axis
+#=======================================================================================
+# Parameters that place a feature of P(r) at a distance: a mean, center, location, mode or edge.
+# The dipolar kernel only sees distances on the distance axis r. A feature placed outside r adds
+# nothing to the signal, its parameters become flat, and the fit can stall or end there.
+# dipolarmodel therefore narrows the bounds of these parameters to the range of r.
+# Radii, thicknesses, lengths and widths are not positions (a sphere of radius R gives distances
+# up to 2R), so their bounds are kept.
+for _model,_names in [(dd_gauss,['mean']), (dd_gauss2,['mean1','mean2']), (dd_gauss3,['mean1','mean2','mean3']),
+                      (dd_gengauss,['mean']), (dd_skewgauss,['center']), (dd_rice,['location']),
+                      (dd_rice2,['location1','location2']), (dd_rice3,['location1','location2','location3']),
+                      (dd_circle,['center']), (dd_cos,['center']), (dd_triangle,['mode']), (dd_uniform,['left','right'])]:
+    for _name in _names:
+        getattr(_model,_name)._distance_position = True
+
+def _narrow_to_distance_axis(parameter,r):
+    """
+    (Private function)
+
+    Narrow the bounds of a position on the distance axis (see above) to the range of the distance
+    axis ``r``, and move its start value inside. Bounds are only narrowed, never widened. Other
+    parameters, frozen ones, and bounds that do not overlap the range of ``r`` are left unchanged.
+    """
+    if not getattr(parameter,'_distance_position',False) or r is None or np.any(parameter.frozen):
+        return
+    r = np.atleast_1d(r)
+    if r.size<2:
+        return
+    lb = max(float(np.min(parameter.lb)),float(np.min(r)))
+    ub = min(float(np.max(parameter.ub)),float(np.max(r)))
+    if lb>=ub:
+        return
+    parameter.set(lb=lb,ub=ub)
+    if np.all(parameter.par0!=None):
+        parameter.set(par0=np.clip(np.asarray(parameter.par0,dtype=float),lb,ub))
+#---------------------------------------------------------------------------------------
+
 # ---------------------------------------------------------------------------
 # Return a fresh deepcopy on every attribute access so that modifications
 # to a retrieved model never affect the global template.
