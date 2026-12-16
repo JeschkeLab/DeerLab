@@ -756,25 +756,49 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         xfit,alpha = linear_problem(y,A,optimize_alpha,alpha)
         regparam_prev = alpha
 
-        # Compute residual vector
-        res = weights*(A@xfit - y)
+        return residuals_at(p,A,xfit,alpha)
+    #===========================================================================
 
-        # Apply mask to residual
-        res = res[mask]
+    def residuals_at(p,A,x,alpha):
+    #===========================================================================
+        """
+        SNLLS residual vector
+        ---------------------
+        Residuals at the non-linear parameters p (design matrix A), the linear parameters x
+        and the regularization parameter alpha: weighted data residual, then the extra
+        penalties, then the regularization term. Does not change the solver state.
+        """
+        # Weighted data residual
+        res = (weights*(A@x - y))[mask]
 
-        # Compute residual from user-defined penalties
+        # Residuals from user-defined penalties
         if includeExtrapenalty:
             for penalty in extrapenalty:
-                penres = penalty(p,xfit)
-                penres = np.atleast_1d(penres)
-                res = np.concatenate((res,penres))
+                res = np.concatenate((res,np.atleast_1d(penalty(p,x))))
 
+        # Regularization term α‖Lx‖ (L acts on the unfrozen linear parameters only)
         if includeRegularization:
-            # Augmented residual (L acts on the unfrozen linear parameters only)
-            res_reg = _penalty_augmentation(alpha, L, xfit[~lin_frozen],'residual')
-            res = np.concatenate((res,res_reg))
+            res = np.concatenate((res,_penalty_augmentation(alpha, L, x[~lin_frozen],'residual')))
 
         return res
+    #===========================================================================
+
+    def cost_at(p,alpha):
+    #===========================================================================
+        """
+        Reduced SNLLS cost at a fixed regularization parameter
+        ------------------------------------------------------
+        φ(θ) = min_x ‖W(y − A(θ)x)‖² + α²‖Lx‖² + Σ‖penalty(θ,x)‖², with the linear parameters x
+        solved exactly at θ (variable projection). p holds the unfrozen non-linear parameters.
+
+        Unlike ResidualsFcn, alpha is never re-selected and the solver state is not changed,
+        so costs at different θ are comparable. Used to rank candidate start points.
+        """
+        if not includeRegularization:
+            alpha = 0
+        A = Amodel(p)
+        x,_ = linear_problem(y,A,False,alpha)
+        return np.sum(residuals_at(p,A,x,alpha)**2)
     #===========================================================================
 
     alpha_stats = {'alphas_evaled':[],'functional':[],'residuals':[],'penalties':[]}
