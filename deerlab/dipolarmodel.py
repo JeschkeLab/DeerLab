@@ -4,7 +4,7 @@ import numpy as np
 from deerlab.dipolarkernel import dipolarkernel
 from deerlab.dipolarbackground import dipolarbackground, dipolarbackgroundmodel
 from deerlab.regoperator import regoperator
-from deerlab.dd_models import freedist, _narrow_to_distance_axis
+from deerlab.dd_models import freedist
 from deerlab.model import Model,Penalty, link, _importparameter
 from deerlab import bg_hom3d
 from deerlab.utils import choleskycovmat
@@ -613,10 +613,9 @@ def dipolarmodel(t, r=None, Pmodel=None, Bmodel=bg_hom3d, experiment=None, param
     for name,param in zip(DipolarSignal._order(),parameters):
         # Setting linear checks that the parameters correspond
         getattr(DipolarSignal,name).set(**_importparameter(param), linear=param.linear)
-        # Positions on the distance axis (e.g. a mean distance) are bounded to the range of r
+        # Positions on the distance axis (e.g. a mean distance): multistart samples them within the range of r
         if getattr(param,'_distance_position',False):
             getattr(DipolarSignal,name)._distance_position = True
-            _narrow_to_distance_axis(getattr(DipolarSignal,name),r)
 
     DipolarSignal.description = 'Dipolar signal model'
     # Set prior knowledge on the parameters if experiment is specified

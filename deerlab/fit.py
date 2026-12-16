@@ -1,7 +1,7 @@
 import numpy as np
 from deerlab.solvers import snlls
 from deerlab.fitresult import FitResult
-from deerlab.utils import formatted_table, parse_multidatasets
+from deerlab.utils import formatted_table, parse_multidatasets, multistarts
 from deerlab.bootstrap_analysis import bootstrap_analysis
 from deerlab.blasthreads import limit_blas_threads
 from deerlab.classes import UQResult
@@ -471,15 +471,38 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
     if isinstance(reg,str) and reg=='auto' and not nonparametric and not requested:
         reg = False
 
+    # Multistart start points: a Latin hypercube sample of the unfrozen non-linear parameters with finite
+    # bounds. Positions on the distance axis (e.g. a mean distance) are sampled only within the range of
+    # the distance axis r: a distribution feature outside r adds nothing to the signal, and a fit started
+    # there can stall. The bounds of the fit are not changed.
+    multistart = kwargs.pop('multistart',1)
+    sampled_starts = None
+    if np.ndim(multistart)==0 and multistart>1:
+        r = getattr(model,'r',None)
+        for (constant_name,_),constant in zip(model._constants,constants):
+            if constant_name=='r': r = constant
+        lb_sample, ub_sample = np.array(lb,dtype=float), np.array(ub,dtype=float)
+        if r is not None and np.size(r)>1:
+            for name,position in layout.items():
+                if not model._params[name].linear and getattr(model._params[name],'_distance_position',False):
+                    lower = np.maximum(lb_sample[position],np.min(r))
+                    upper = np.minimum(ub_sample[position],np.max(r))
+                    if np.all(lower<upper):
+                        lb_sample[position], ub_sample[position] = lower, upper
+        select = np.flatnonzero(np.isfinite(lb_sample) & np.isfinite(ub_sample) & ~frozen.astype(bool))
+        sampled_starts = multistarts(int(multistart),np.array(par0,dtype=float),lb_sample,ub_sample,select=select,seed=kwargs.get('seed'))[1:]
+
     # Prepare the separable non-linear least-squares solver
     Amodel_fcn = lambda param: model._fcn(constants,param)
     # Start values of the non-linear parameters (replaced by the fitted values for the bootstrap samples)
     par0_fit = par0
     def fitfcn(y,penweights):
+        # The first start point is the current start value (the fitted values for the bootstrap samples)
+        starts = np.vstack([np.array(par0_fit,dtype=float),sampled_starts]) if sampled_starts is not None else multistart
         result = snlls(y, Amodel_fcn, par0_fit, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights,
                                                 subsets=ysubsets, lin_frozen=linfrozen, nonlin_frozen=nonlinfrozen,
                                                 regparam=regparam, reg=reg, regparamrange=regparamrange, noiselvl=noiselvl,
-                                                extrapenalty=extrapenalties(penweights), modeluq=True, **kwargs)
+                                                extrapenalty=extrapenalties(penweights), modeluq=True, multistart=starts, **kwargs)
         # Keep the penalty weights this fit was run with
         result._penweights = penweights
         return result
@@ -563,6 +586,9 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
 
     # Generate FitResult object from all the dictionaries
     fitresult = FitResult({**FitResult_param_,**FitResult_paramuq_, **FitResult_dict,'penweights':penweights,'noiselvl':noiselvl,'paramlist':_paramlist, '_param_idx':param_idx}) 
+    # Results of all multistart runs (from snlls)
+    if 'multistart' in fitresults:
+        fitresult['multistart'] = fitresults.multistart
 
     # Add background if it is part of the model
     if hasattr(model,'Bmodel'):
