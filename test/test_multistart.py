@@ -483,3 +483,23 @@ def test_fit_multistartresult():
     assert isinstance(loaded.multistart, dl.MultiStartResult)
     assert np.array_equal(loaded.multistart.basin, ms.basin)
 # ======================================================================
+
+
+def test_profile_analysis_multistart(monkeypatch):
+# ======================================================================
+    "Check that profile_analysis runs multistart for the full fit only, and profiles around its solution"
+    import sys
+    pa = sys.modules['deerlab.profile_analysis']
+    calls = []
+    def counting_fit(*args, **kwargs):
+        calls.append(kwargs.get('multistart', 1))
+        return dl.fit(*args, **kwargs)
+    monkeypatch.setattr(pa, 'fit', counting_fit)
+    model = gauss2_local()
+    profile = dl.profile_analysis(model, Pdata, raxis, parameters='mean1', samples=5, multistart=4)
+    assert calls[0] == 4 and all(multistart == 1 for multistart in calls[1:])
+    assert len(calls) == 6
+    assert np.isclose(profile['mean1'].mean, 3, atol=0.05)
+    # The start values of the model are restored
+    assert model.mean1.par0 == 5.5 and model.mean2.par0 == 5.8
+# ======================================================================

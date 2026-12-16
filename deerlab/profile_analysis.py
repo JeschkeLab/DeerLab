@@ -11,7 +11,7 @@ from joblib import delayed
 from deerlab.blasthreads import limit_blas_threads
 
 @limit_blas_threads
-def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, noiselvl=None, verbose=False, cores=1, **kargs):
+def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, noiselvl=None, verbose=False, cores=1, multistart=1, seed=None, **kargs):
     r""" 
     Profile likelihood analysis for uncertainty quantification
 
@@ -53,7 +53,14 @@ def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, n
     cores : scalar, optional
         Number of CPU cores/processes for parallel computing. If ``cores=1`` no parallel 
         computing is used. If ``cores=-1`` all available CPUs are used. The default is 
-        one core (no parallelization).
+        one core (no parallelization). Also used for the multistart runs of the full model fit.
+
+    multistart : int scalar or dict, optional
+        Multistart of the full model fit, as in ``fit``. Only the full fit runs several starts: the fits along
+        the profiles start from its fitted values. The default is ``1`` (a single start).
+
+    seed : int, optional
+        Seed of the multistart start points, as in ``fit``.
 
     kargs : keyword-argument pairs
         Any other keyword-argument pairs to be passed to the ``fit`` function. See the 
@@ -73,7 +80,9 @@ def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, n
     if verbose:
         print(f'Profile analysis routine started.')
         print(f'Performing full model fit...')
-    fitresult = fit(model, y, *args, **kargs)
+    # Only the full fit runs several starts: the fits along the profiles start from its solution
+    multistart_options = {} if np.ndim(multistart)==0 and multistart<=1 else dict(multistart=multistart,seed=seed,cores=cores)
+    fitresult = fit(model, y, *args, **multistart_options, **kargs)
 
     # Prepare the statistical threshold function
     threshold_inputs = {'Npoints': len(fitresult.residuals), 'cost': fitresult.cost}
