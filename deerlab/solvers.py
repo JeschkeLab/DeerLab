@@ -7,7 +7,7 @@ from scipy.optimize import least_squares, lsq_linear
 # DeerLab dependencies
 import deerlab as dl
 from deerlab.classes import UQResult
-from deerlab.fitresult import FitResult
+from deerlab.fitresult import FitResult, MultiStartResult
 from deerlab.blasthreads import limit_blas_threads
 from deerlab.utils import multistarts, _hccm_factor, parse_multidatasets, goodness_of_fit, Jacobian, _ProgressParallel
 from joblib import delayed
@@ -916,7 +916,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
 
         # Results of all starts
         if len(records)>1:
-            multistart_results = dict(
+            multistart_results = MultiStartResult(
                 par0 = np.array([_insertfrozen(record['par0'],nonlin_parfrozen,nonlin_frozen) for record in records]),
                 nonlin = np.array([_insertfrozen(record['nonlin'],nonlin_parfrozen,nonlin_frozen) for record in records]),
                 lin = np.array([record['lin'] for record in records]),
@@ -924,7 +924,8 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
                 success = np.array([record['success'] for record in records]),
                 message = [record['message'] for record in records],
                 nfev = np.array([record['nfev'] for record in records]),
-                best = globmin)
+                best = globmin,
+                names = [f'nonlin[{i}]' for i in range(len(lb))])
 
     # Insert frozen parameters back into the nonlinear parameter vector  
     if nonlinfit is not None: 

@@ -37,7 +37,7 @@ from .fftspec import fftspec
 from .distancerange import distancerange
 from .classes import UQResult
 from .fit import fit
-from .fitresult import FitResult
+from .fitresult import FitResult, MultiStartResult
 from .diststats import diststats
 from .profile_analysis import profile_analysis
 from .utils import *

@@ -281,12 +281,13 @@ def test_snlls_multistart_cores():
 # Two-Gaussian distance distribution fitted directly. Starting with both means at the upper end of
 # the distance axis, a single fit ends in a local minimum; four starts find the global minimum.
 import deerlab as dl
+from copy import deepcopy
 raxis = np.linspace(2, 6, 200)
 Pdata = dl.dd_gauss2(raxis, mean1=3, std1=0.2, mean2=4.5, std2=0.3, amp1=0.5, amp2=0.5) + whitegaussnoise(raxis, 0.02, seed=1)
 
 def gauss2_local():
     "dd_gauss2 with start values in a local minimum"
-    model = dl.dd_gauss2
+    model = deepcopy(dl.dd_gauss2)
     model.mean1.set(par0=5.5)
     model.mean2.set(par0=5.8)
     return model
@@ -432,4 +433,53 @@ def test_fit_bootstrap_seed():
     c = dl.fit(model, y, raxis, bootstrap=5, seed=4)
     assert np.array_equal(a.paramUncert.samples, b.paramUncert.samples)
     assert not np.array_equal(a.paramUncert.samples, c.paramUncert.samples)
+# ======================================================================
+
+
+# MultiStartResult
+# ----------------------------------------------------------------------
+def multistart_result(cost):
+    "MultiStartResult of runs with the given costs"
+    n = len(cost)
+    return dl.MultiStartResult(par0=np.zeros((n, 2)), nonlin=np.arange(2*n, dtype=float).reshape(n, 2),
+                               lin=np.zeros((n, 1)), cost=np.array(cost, dtype=float), success=np.isfinite(cost),
+                               message=['']*n, nfev=np.ones(n, dtype=int), best=int(np.argmin(cost)), names=['a', 'b'])
+# ----------------------------------------------------------------------
+
+
+def test_multistartresult_basins():
+# ======================================================================
+    "Check that runs with the same cost form one minimum, sorted by cost, and that failed runs are left out"
+    ms = multistart_result([2.0, 1.0, 1.0 + 1e-8, np.inf, 2.0])
+    assert np.array_equal(ms.basin, [1, 0, 0, -1, 1])
+    basins = ms.basins
+    assert len(basins) == 2
+    assert basins[0]['count'] == 2 and np.isclose(basins[0]['cost'], 1.0)
+    assert np.array_equal(basins[0]['runs'], [1, 2]) and np.array_equal(basins[0]['nonlin'], [2, 3])
+    assert basins[1]['count'] == 2 and np.array_equal(basins[1]['runs'], [0, 4])
+# ======================================================================
+
+
+def test_multistartresult_str():
+# ======================================================================
+    "Check the printed table and summary"
+    text = str(multistart_result([2.0, 1.0, np.inf]))
+    assert 'Minimum' in text and 'a' in text and 'b' in text
+    assert text.endswith('3 runs, 2 converged, 1 failed, 2 distinct minima.')
+# ======================================================================
+
+
+def test_fit_multistartresult():
+# ======================================================================
+    "Check the multistart results of fit: parameter names, minima, printing and saving"
+    fit = dl.fit(gauss2_local(), Pdata, raxis, multistart=4)
+    ms = fit.multistart
+    assert isinstance(ms, dl.MultiStartResult)
+    assert ms.names == ['mean1', 'std1', 'mean2', 'std2']
+    assert ms.basin[ms.best] == 0
+    assert np.isclose(ms.basins[0]['cost'], fit.cost)
+    assert 'mean1' in str(ms)
+    loaded = dl.FitResult.from_dict(fit.to_dict())
+    assert isinstance(loaded.multistart, dl.MultiStartResult)
+    assert np.array_equal(loaded.multistart.basin, ms.basin)
 # ======================================================================

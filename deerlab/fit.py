@@ -254,6 +254,19 @@ def _insert_snlls_optionals_docstrings():
     return decorator
 
 #==============================================================================================
+def _nonlinear_names(model):
+# ===========================================================================================
+    "Names of the elements of the non-linear parameter vector (``name[i]`` for the elements of a vector parameter)."
+    layout = model._layout()
+    names = [None]*model.Nnonlin
+    for name in model._order():
+        if not model._params[name].linear:
+            positions = range(model.Nnonlin)[layout[name]]
+            for i,position in enumerate(positions):
+                names[position] = name if len(positions)==1 else f'{name}[{i}]'
+    return names
+# ===========================================================================================
+
 def _multistart_starts(model,constants,multistart,par0,lb,ub,frozen,seed):
     """
     (Private function)
@@ -610,6 +623,7 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
             # the start point of the best run: a cold fit from the same point for every weight, so that the
             # selection criterion of the penalty weight is not shifted by warm starts.
             multistart_results = result.multistart
+            multistart_results['names'] = _nonlinear_names(model)
             par0_fit = multistart_results['par0'][multistart_results['best']]
             starts = None
         # Keep the penalty weights this fit was run with
