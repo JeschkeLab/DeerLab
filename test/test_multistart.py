@@ -274,3 +274,162 @@ def test_snlls_multistart_cores():
     assert np.allclose(serial.multistart['cost'], parallel.multistart['cost'])
     assert np.allclose(serial.nonlin, parallel.nonlin) and np.allclose(serial.lin, parallel.lin)
 # ======================================================================
+
+
+# fit
+# ----------------------------------------------------------------------
+# Two-Gaussian distance distribution fitted directly. Starting with both means at the upper end of
+# the distance axis, a single fit ends in a local minimum; four starts find the global minimum.
+import deerlab as dl
+raxis = np.linspace(2, 6, 200)
+Pdata = dl.dd_gauss2(raxis, mean1=3, std1=0.2, mean2=4.5, std2=0.3, amp1=0.5, amp2=0.5) + whitegaussnoise(raxis, 0.02, seed=1)
+
+def gauss2_local():
+    "dd_gauss2 with start values in a local minimum"
+    model = dl.dd_gauss2
+    model.mean1.set(par0=5.5)
+    model.mean2.set(par0=5.8)
+    return model
+# ----------------------------------------------------------------------
+
+
+def test_fit_multistart_global_minimum():
+# ======================================================================
+    "Check that fit with multistart escapes the local minimum of a single fit"
+    single = dl.fit(gauss2_local(), Pdata, raxis)
+    multi = dl.fit(gauss2_local(), Pdata, raxis, multistart=4)
+    assert single.cost > 10*multi.cost
+    assert np.isclose(multi.mean1, 3, atol=0.02) and np.isclose(multi.mean2, 4.5, atol=0.02)
+    assert 'multistart' not in single
+    assert multi.multistart['par0'].shape[0] == 4
+    assert np.isclose(multi.multistart['cost'][multi.multistart['best']], multi.cost)
+# ======================================================================
+
+
+def test_fit_multistart_dict_starts():
+# ======================================================================
+    "Check that the dictionary form is equivalent to a number of starts"
+    a = dl.fit(gauss2_local(), Pdata, raxis, multistart=4)
+    b = dl.fit(gauss2_local(), Pdata, raxis, multistart={'starts': 4})
+    assert np.array_equal(a.multistart['par0'], b.multistart['par0'])
+# ======================================================================
+
+
+def test_fit_multistart_parameters():
+# ======================================================================
+    "Check that only the selected parameters are varied"
+    model = gauss2_local()
+    layout = model._layout()
+    for parameters in ['mean1', ['mean1', 'mean2']]:
+        result = dl.fit(model, Pdata, raxis, multistart={'starts': 4, 'parameters': parameters})
+        starts = result.multistart['par0']
+        names = [parameters] if isinstance(parameters, str) else parameters
+        for name in ['mean1', 'mean2', 'std1', 'std2']:
+            column = starts[:, layout[name].start]
+            assert (len(np.unique(column)) > 1) == (name in names)
+# ======================================================================
+
+
+def test_fit_multistart_distance_positions_within_r():
+# ======================================================================
+    "Check that the start points of distance positions are drawn within the distance axis, and others within their bounds"
+    model = gauss2_local()
+    layout = model._layout()
+    result = dl.fit(model, Pdata, raxis, multistart=8)
+    starts = result.multistart['par0'][1:]
+    for name in ['mean1', 'mean2']:
+        assert np.all((starts[:, layout[name].start] >= 2) & (starts[:, layout[name].start] <= 6))
+    std = starts[:, layout['std1'].start]
+    assert np.all((std >= model.std1.lb) & (std <= model.std1.ub))
+# ======================================================================
+
+
+def test_fit_multistart_grids():
+# ======================================================================
+    "Check that grids give par0 plus the full grid of the given values"
+    model = gauss2_local()
+    layout = model._layout()
+    result = dl.fit(model, Pdata, raxis, multistart={'grids': {'mean1': [2.5, 3.5], 'mean2': [4, 5]}})
+    starts = result.multistart['par0']
+    assert starts.shape[0] == 1 + 4
+    assert {tuple(s) for s in starts[1:, [layout['mean1'].start, layout['mean2'].start]]} == {(2.5, 4), (2.5, 5), (3.5, 4), (3.5, 5)}
+    assert np.isclose(result.mean1, 3, atol=0.02)
+# ======================================================================
+
+
+def test_fit_multistart_errors():
+# ======================================================================
+    "Check the errors for invalid multistart options"
+    model = gauss2_local()
+    with pytest.raises(ValueError, match='linear'):
+        dl.fit(model, Pdata, raxis, multistart={'starts': 3, 'parameters': 'amp1'})
+    with pytest.raises(KeyError):
+        dl.fit(model, Pdata, raxis, multistart={'starts': 3, 'parameters': 'nothing'})
+    with pytest.raises(ValueError):
+        dl.fit(model, Pdata, raxis, multistart={'starts': 3, 'grids': {'mean1': [3]}})
+    with pytest.raises(KeyError):
+        dl.fit(model, Pdata, raxis, multistart={'start': 3})
+    with pytest.raises(ValueError, match='outside'):
+        dl.fit(model, Pdata, raxis, multistart={'grids': {'mean1': [50]}})
+    with pytest.raises(ValueError, match='bootstrap'):
+        dl.fit(model, Pdata, raxis, multistart=3, bootstrap=5)
+    frozen = gauss2_local()
+    frozen.std1.freeze(0.2)
+    with pytest.raises(ValueError, match='frozen'):
+        dl.fit(frozen, Pdata, raxis, multistart={'starts': 3, 'parameters': 'std1'})
+    unbounded = gauss2_local()
+    unbounded.std1.set(ub=np.inf)
+    with pytest.raises(ValueError, match='infinite'):
+        dl.fit(unbounded, Pdata, raxis, multistart={'starts': 3, 'parameters': 'std1'})
+    # A distance position with an infinite bound is sampled within the distance axis
+    unbounded = gauss2_local()
+    unbounded.mean1.set(ub=np.inf)
+    result = dl.fit(unbounded, Pdata, raxis, multistart={'starts': 3, 'parameters': 'mean1'})
+    assert np.all(result.multistart['par0'][1:, unbounded._layout()['mean1'].start] <= 6)
+# ======================================================================
+
+
+def test_fit_multistart_frozen_not_sampled():
+# ======================================================================
+    "Check that frozen parameters stay at their values in all start points"
+    model = gauss2_local()
+    model.std1.freeze(0.2)
+    result = dl.fit(model, Pdata, raxis, multistart=4)
+    assert np.all(result.multistart['par0'][:, model._layout()['std1'].start] == 0.2)
+# ======================================================================
+
+
+def test_fit_multistart_penalty():
+# ======================================================================
+    "Check that a fit with a penalty and multistart runs, and keeps the results of the starts"
+    model = gauss2_local()
+    penalty = dl.Penalty(lambda mean1, mean2: mean2 - mean1, 'icc', signature=['mean1', 'mean2'])
+    result = dl.fit(model, Pdata, raxis, multistart=3, penalties=penalty)
+    assert result.multistart['par0'].shape[0] == 3
+    assert np.isfinite(result.cost)
+# ======================================================================
+
+
+def test_fit_bootcores_deprecated():
+# ======================================================================
+    "Check that bootcores warns, maps to cores, and conflicts with a different cores"
+    model = dl.dd_gauss
+    y = dl.dd_gauss(raxis, mean=3.5, std=0.3) + whitegaussnoise(raxis, 0.02, seed=1)
+    with pytest.warns(FutureWarning, match='bootcores'):
+        dl.fit(model, y, raxis, bootcores=1)
+    with pytest.raises(ValueError):
+        dl.fit(model, y, raxis, bootcores=2, cores=3)
+# ======================================================================
+
+
+def test_fit_bootstrap_seed():
+# ======================================================================
+    "Check that the seed makes the bootstrap samples reproducible"
+    model = dl.dd_gauss
+    y = dl.dd_gauss(raxis, mean=3.5, std=0.3) + whitegaussnoise(raxis, 0.02, seed=1)
+    a = dl.fit(model, y, raxis, bootstrap=5, seed=3)
+    b = dl.fit(model, y, raxis, bootstrap=5, seed=3)
+    c = dl.fit(model, y, raxis, bootstrap=5, seed=4)
+    assert np.array_equal(a.paramUncert.samples, b.paramUncert.samples)
+    assert not np.array_equal(a.paramUncert.samples, c.paramUncert.samples)
+# ======================================================================

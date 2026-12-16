@@ -15,7 +15,7 @@ Conviniently, ``fit`` integrates bootstrapping to make it accessible via the key
 number of samples to analyze to estimate the uncertainty. The larger this number, the more accurate 
 the confidence intervals but the longer the analysis will be. The standard for publication is typically 250 samples. 
 
-To keep the analysis time reasonable, bootstrapping can be parallelized by specifying the number of CPU cores to use via the ``bootcores`` keyword.
+To keep the analysis time reasonable, bootstrapping can be parallelized by specifying the number of CPU cores to use via the ``cores`` keyword.
 """ 
 
 import numpy as np
@@ -51,7 +51,7 @@ experimentInfo = dl.ex_4pdeer(tau1,tau2, pathways=[1])
 Vmodel = dl.dipolarmodel(t,r, experiment = experimentInfo)
 
 # Fit the model to the data
-results = dl.fit(Vmodel,Vexp,bootstrap=20,bootcores=4)
+results = dl.fit(Vmodel,Vexp,bootstrap=20,cores=4)
 
 # In this example, just for the sake of time, we will just use 20 bootstrap samples.  
 
