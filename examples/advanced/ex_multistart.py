@@ -23,15 +23,15 @@ import deerlab as dl
 # A 4-pulse DEER signal of a distance distribution with three Gaussian components at 2.5, 3.5 and 4.8 nm.
 
 tau1, tau2 = 0.5, 5.0           # Inter-pulse delays, μs
-t = np.arange(0.1, tau2, 0.016) # Dipolar evolution time, μs
+t = np.arange(0.1, tau2+tau1, 0.016) # Dipolar evolution time, μs
 r = np.linspace(1.5, 7, 200)    # Distance axis, nm
 
-experiment = dl.ex_4pdeer(tau1, tau2, pathways=[1])
+experiment = dl.ex_4pdeer(tau1, tau2, pathways=[1,4])
 Pmodel = deepcopy(dl.dd_gauss3)
 Vmodel = dl.dipolarmodel(t, r, Pmodel=Pmodel, experiment=experiment)
 
 truth = dict(mean1=2.5, std1=0.15, mean2=3.5, std2=0.2, mean3=4.8, std3=0.25, amp1=0.3, amp2=0.4, amp3=0.3)
-Vexp = Vmodel(mod=0.4, reftime=tau1, conc=150, **truth) + dl.whitegaussnoise(t, 0.01, seed=2)
+Vexp = Vmodel(lam1=0.4,lam4=0.02, reftime1=tau1,reftime4=tau1+tau2, conc=150, **truth) + dl.whitegaussnoise(t, 0.01, seed=2)
 
 # %%
 # Single fit and multi-start fit
@@ -94,3 +94,5 @@ axs[1].set_ylabel('$P(r)$ (nm$^{-1}$)')
 axs[1].legend(frameon=False)
 plt.tight_layout()
 plt.show()
+
+# %%
