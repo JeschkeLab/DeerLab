@@ -534,11 +534,11 @@ class MultiStartResult(dict):
         One entry per distinct minimum, sorted by cost: ``cost``, ``count`` (number of runs that reached it),
         ``runs`` (their indices) and ``nonlin`` (fitted non-linear parameters of its lowest-cost run).
 
-    Two runs reach the same minimum when their costs agree to a relative 1e-6. The parameters are not compared:
+    Two runs reach the same minimum when their costs agree to a relative 1e-4 (a difference in \chi^2 far below 1). The parameters are not compared:
     fits that differ only by swapped components, or by the parameters of a component whose amplitude is zero,
     describe the same distribution and are one minimum.
     """
-    _cost_tol = 1e-6
+    _cost_tol = 1e-4
 
     def __getattr__(self, attr):
         try:

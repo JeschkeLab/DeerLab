@@ -200,6 +200,54 @@ By default, the program will use the specified selection functional to optimize 
 
 This will fix the value throughout the whole fitting approach and skip the outer optimization entirely (if no other penalties are passed). 
 
+.. _fitting_multistart:
+
+Multi-start fitting
+-------------------
+
+The non-linear least-squares fit finds the minimum of the objective function nearest to the start values ``par0``.
+Models with several components, such as multi-Gaussian distance distributions, can have several minima, and the
+nearest one is not always the best: a component can end up outside the distance range, very broad, or merged
+with another one. Signs of this are a poor goodness-of-fit, a component with a mean at the edge of its bounds, or
+a fit that changes with ``par0``. The ``multistart`` keyword runs the fit from several start points and returns
+the best fit ::
+
+    result = dl.fit(model, y, multistart=10)
+
+The first start point is always ``par0``, so a multi-start fit is never worse than a single fit. The others are a
+Latin hypercube sample of the non-linear parameters within their bounds (``seed`` changes them). Linear
+parameters are never sampled, since they are solved exactly for each start. Parameters that place a
+distribution on the distance axis, such as the mean of a Gaussian, are only sampled within the distance axis
+``r``. For dipolar models, only the parameters of the distance distribution are varied by default: random start
+values of the experiment and background parameters (``reftime``, ``mod``, ``conc``, ...) mostly lead to
+unphysical minima. Starts after the first stop after 20 times the function evaluations of the first.
+
+The parameters to vary, or explicit start values, can be given with a dictionary ::
+
+    # Vary only the means of the Gaussians
+    result = dl.fit(model, y, multistart={'starts': 10, 'parameters': ['mean1', 'mean2']})
+    # Start from all combinations of the given values (plus par0)
+    result = dl.fit(model, y, multistart={'grids': {'mean1': [2, 3, 4], 'mean2': [3, 4, 5]}})
+
+The starts can be run in parallel with ``cores``. A start that fails with an error is skipped with a warning.
+
+Nothing more has to be done with the result, which is the best fit. To check how the runs went,
+``print(result.multistart)`` shows one row per distinct minimum, with the number of runs that reached it and its
+cost. Runs with the same cost count as one minimum, also if they differ in the order of the components or in the
+parameters of a component with zero amplitude. Several minima of almost the same cost mean that the data cannot
+distinguish them. The minima are in ``result.multistart.basins``, and the fitted parameters of every run in
+``result.multistart.nonlin``.
+
+Multi-start cannot be combined with ``bootstrap``: run the multi-start fit first, then bootstrap from its
+solution ::
+
+    result = dl.fit(model, y, multistart=10)
+    best = result.multistart.nonlin[result.multistart.best]  # non-linear parameters of the best run
+    result = dl.fit(model, y, par0=best, bootstrap=100)
+
+In ``profile_analysis``, ``multistart`` applies to the full model fit only. With penalties, all starts are run at
+the first penalty weight, and the other weights start from the start point of the best run.
+
 .. _fitting_fitresult:
 
 Examining the results 

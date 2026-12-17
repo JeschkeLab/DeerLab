@@ -503,3 +503,61 @@ def test_profile_analysis_multistart(monkeypatch):
     # The start values of the model are restored
     assert model.mean1.par0 == 5.5 and model.mean2.par0 == 5.8
 # ======================================================================
+
+
+def test_snlls_multistart_nfev_cap():
+# ======================================================================
+    "Check that the starts after the first stop after 20 times the evaluations of the first (at least 200)"
+    fit = snlls(ydata, Amodel, par0_local, multistart=8, **snlls_options)
+    ms = fit.multistart
+    assert np.all(ms.nfev[1:] <= max(200, 20*ms.nfev[0]))
+    capped = snlls(ydata, Amodel, par0_local, multistart=8, max_nfev=5, **snlls_options).multistart
+    assert np.all(capped.nfev <= 5)
+# ======================================================================
+
+
+# Dipolar models
+# ----------------------------------------------------------------------
+tdip = np.linspace(0, 3, 100)
+rdip = np.linspace(2, 6, 80)
+Vdip_model = dl.dipolarmodel(tdip, rdip, Pmodel=dl.dd_gauss)
+Vdip = Vdip_model(mod=0.4, reftime=0, conc=100, mean=3.5, std=0.3, scale=1) + whitegaussnoise(tdip, 0.01, seed=3)
+# ----------------------------------------------------------------------
+
+
+def test_fit_multistart_dipolar_default_distribution_only():
+# ======================================================================
+    "Check that multistart of a dipolar model varies only the distance distribution parameters by default"
+    fit = dl.fit(Vdip_model, Vdip, multistart=4)
+    ms = fit.multistart
+    par0 = dict(zip(ms.names, ms.par0.T))
+    for name in ['mod', 'reftime', 'conc']:
+        assert np.all(par0[name] == par0[name][0])
+    for name in ['mean', 'std']:
+        assert len(np.unique(par0[name])) == 4
+    # Named parameters are varied regardless of their role
+    ms = dl.fit(Vdip_model, Vdip, multistart={'starts': 4, 'parameters': ['mod']}).multistart
+    assert len(np.unique(ms.par0[:, ms.names.index('mod')])) == 4
+# ======================================================================
+
+
+def test_fit_multistart_dipolar_nonparametric():
+# ======================================================================
+    "Check that a non-parametric dipolar model needs the parameters to vary to be named"
+    model = dl.dipolarmodel(tdip, rdip)
+    with pytest.raises(ValueError, match='distance distribution'):
+        dl.fit(model, Vdip, multistart=4)
+    fit = dl.fit(model, Vdip, multistart={'starts': 3, 'parameters': ['mod']})
+    assert fit.multistart.par0.shape[0] == 3
+# ======================================================================
+
+
+def test_fit_multistart_then_bootstrap():
+# ======================================================================
+    "Check the two-step workflow: multistart fit, then bootstrap from the best run"
+    model = gauss2_local()
+    result = dl.fit(model, Pdata, raxis, multistart=4)
+    best = result.multistart.nonlin[result.multistart.best]
+    boot = dl.fit(model, Pdata, raxis, par0=best, bootstrap=3)
+    assert np.isclose(boot.mean1, 3, atol=0.05) and np.isclose(boot.mean2, 4.5, atol=0.05)
+# ======================================================================

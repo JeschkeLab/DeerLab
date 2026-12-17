@@ -303,6 +303,14 @@ def _multistart_starts(model,constants,multistart,par0,lb,ub,frozen,seed):
     nonlinear = [name for name in model._order() if not model._params[name].linear]
     if isinstance(parameters,str) and parameters=='all':
         names, explicit = [name for name in nonlinear if not np.any(model._params[name].frozen)], False
+        # Dipolar models: only the parameters of the distance distribution. Random start values of the
+        # experiment and background parameters (reftime, mod, conc, ...) lead to unphysical minima.
+        roles = [getattr(model._params[name],'_dipolar_role',None) for name in names]
+        if any(role is not None for role in roles):
+            names = [name for name,role in zip(names,roles) if role=='distribution']
+            if len(names)==0:
+                raise ValueError("The distance distribution of this model has no free non-linear parameters to vary. "
+                                 "Name the parameters to vary in multistart, e.g. multistart={'starts':10,'parameters':['mod']}.")
     else:
         names, explicit = ([parameters] if isinstance(parameters,str) else list(parameters)), True
         for name in names:
@@ -393,13 +401,16 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
         never worse than a single fit. Linear parameters are not sampled: they are solved exactly for each start.
 
         * an integer ``n`` - ``n`` start points, the others drawn as a Latin hypercube sample of all unfrozen
-          non-linear parameters with finite bounds.
+          non-linear parameters with finite bounds. For dipolar models (see ``dipolarmodel``), only the parameters of
+          the distance distribution are varied: random start values of experiment and background parameters, such as
+          ``reftime``, ``mod`` or ``conc``, mostly lead to unphysical minima and slow fits.
         * ``{'starts': n, 'parameters': names}`` - as above, varying only the named parameter(s) (a name, a list of
-          names, or ``'all'``). The other parameters stay at their start values.
+          names, or ``'all'``, the default as above). The other parameters stay at their start values.
         * ``{'grids': {name: values, ...}}`` - the start points are ``par0`` plus the full grid of the given values.
 
         Parameters that place a distance distribution on the distance axis (e.g. ``mean``, ``center``, ``location``)
-        are sampled only within the range of the distance axis ``r``. A run that fails with an error is skipped with a
+        are sampled only within the range of the distance axis ``r``. The runs after the first stop after 20 times the
+        function evaluations of the first (at least 200). A run that fails with an error is skipped with a
         warning. With penalties, all starts are run at the first penalty weight, and the other weights start from the
         start point of the best run. Cannot be combined with ``bootstrap``. The results of all runs are returned in
         ``multistart``. The default is ``1`` (a single start).
@@ -604,7 +615,7 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
     starts = _multistart_starts(model,constants,multistart,par0,lb,ub,frozen,seed)
     if starts is not None and bootstrap>0:
         raise ValueError('Multistart cannot be combined with bootstrap: each bootstrap sample would rerun every start. '
-                         'Run the multistart fit first, then bootstrap from its result, e.g. fit(model, y, par0=result.nonlin, bootstrap=...).')
+                         'Run the multistart fit first, then bootstrap from its result, e.g. fit(model, y, par0=result.multistart.nonlin[result.multistart.best], bootstrap=...).')
 
     # Prepare the separable non-linear least-squares solver
     Amodel_fcn = lambda param: model._fcn(constants,param)

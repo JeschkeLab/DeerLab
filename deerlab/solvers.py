@@ -445,7 +445,9 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         The first start point is ``par0``. The others are a Latin hypercube sample of the non-linear
         parameters with finite lower and upper bounds, within these bounds (see ``seed``). Alternatively,
         an array of shape ``(Nstarts, Nnonlin)`` with explicit start points, one per row. A start that
-        raises an error is skipped with a warning. The results of all starts are returned in ``multistart``.
+        raises an error is skipped with a warning. The starts after the first stop after 20 times the function
+        evaluations of the first (at least 200, at most ``max_nfev``). The results of all starts are returned in
+        ``multistart``.
 
     cores : int scalar, optional
         Number of CPU cores/processes for running the multi-start fits in parallel. If ``cores=1``
@@ -870,11 +872,11 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         else:
             starts = multistarts(int(multistart),par0_red,lb_red,ub_red,seed=seed)
 
-        def run_start(p0):
+        def run_start(p0,nfev_cap=max_nfev):
         #-----------------------------------------------------------------------
             "Non-linear least-squares fit from one start point, with its own solver state"
             state = new_state()
-            sol = least_squares(ResidualsFcn, p0, kwargs={'state':state}, bounds=(lb_red, ub_red), max_nfev=int(max_nfev), xtol=xtol, ftol=ftol, verbose=verbose)
+            sol = least_squares(ResidualsFcn, p0, kwargs={'state':state}, bounds=(lb_red, ub_red), max_nfev=int(nfev_cap), xtol=xtol, ftol=ftol, verbose=verbose)
             # Linear parameters at the solution (not at the last evaluated point). The regularization
             # parameter of the last evaluated point is kept: re-selecting it here would cost a full search.
             state['par_prev'] = sol.x
@@ -883,11 +885,11 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
                         cost=np.sum(res**2)/len(res), success=sol.success, message=sol.message, nfev=sol.nfev, error=None)
         #-----------------------------------------------------------------------
 
-        def run_start_safe(p0):
+        def run_start_safe(p0,nfev_cap=max_nfev):
         #-----------------------------------------------------------------------
             "As run_start, but a start that raises an error is recorded as failed"
             try:
-                return run_start(p0)
+                return run_start(p0,nfev_cap)
             except Exception as error:
                 return dict(par0=p0, nonlin=np.full(len(p0),np.nan), lin=np.full(Nlin,np.nan), state=None,
                             cost=np.inf, success=False, message=str(error), nfev=0, error=repr(error))
@@ -896,10 +898,15 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         if len(starts)==1:
             # A single start raises its errors as they are
             records = [run_start(starts[0])]
-        elif cores==1:
-            records = [run_start_safe(p0) for p0 in starts]
         else:
-            records = _ProgressParallel(n_jobs=cores,total=len(starts),use_tqdm=verbose>0)(delayed(run_start_safe)(p0) for p0 in starts)
+            # The first start runs without a cap on its function evaluations. The others stop after 20 times
+            # as many (at least 200): a start far from any good fit can otherwise take thousands of evaluations.
+            records = [run_start_safe(starts[0])]
+            nfev_cap = min(max_nfev, max(200, 20*records[0]['nfev']))
+            if cores==1:
+                records += [run_start_safe(p0,nfev_cap) for p0 in starts[1:]]
+            else:
+                records += _ProgressParallel(n_jobs=cores,total=len(starts)-1,use_tqdm=verbose>0)(delayed(run_start_safe)(p0,nfev_cap) for p0 in starts[1:])
 
         # Find the global minimum among the starts that did not fail
         failed = [record for record in records if record['error'] is not None]

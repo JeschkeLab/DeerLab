@@ -430,16 +430,19 @@ def dipolarmodel(t, r=None, Pmodel=None, Bmodel=bg_hom3d, experiment=None, param
             
     # Construct the signature of the dipolar signal model function
     signature = []
-    parameters,linearparam = [],[]
+    parameters,linearparam,roles = [],[],[]
     for model in [PathsModel,Bmodel,Pmodel]:
         if model is not None:
+            role = 'distribution' if model is Pmodel else 'experiment'
             for param in model._order():
                 if model._params[param].linear:
                     parameters.append(model._params[param])
+                    roles.append(role)
                     linearparam.append({'name':param,'vec':model._params[param].size,'normalization':model._params[param].normalization})
                 elif not (model==Bmodel and param=='lam'):
                     signature.append(param)
                     parameters.append(model._params[param])
+                    roles.append(role)
 
     # Initialize lists of indices to access subsets of nonlinear parameters 
     Psubset = np.zeros(Pmodel.Nnonlin,dtype=int)
@@ -610,9 +613,12 @@ def dipolarmodel(t, r=None, Pmodel=None, Bmodel=bg_hom3d, experiment=None, param
         DipolarSignal.addlinear('scale',lb=0,par0=1,description='Overall echo amplitude/scale')
 
     # Import all parameter information from the subset models
-    for name,param in zip(DipolarSignal._order(),parameters):
+    for name,param,role in zip(DipolarSignal._order(),parameters,roles):
         # Setting linear checks that the parameters correspond
         getattr(DipolarSignal,name).set(**_importparameter(param), linear=param.linear)
+        # Parameters of the distance distribution or of the experiment and background: by default,
+        # multistart samples only those of the distance distribution, where the multiple minima come from
+        getattr(DipolarSignal,name)._dipolar_role = role
         # Positions on the distance axis (e.g. a mean distance): multistart samples them within the range of r
         if getattr(param,'_distance_position',False):
             getattr(DipolarSignal,name)._distance_position = True

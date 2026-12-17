@@ -61,7 +61,7 @@ Methods
 {% endfor %}
 
 Inherited Methods
-+++++++++++++++++
+^^^^^^^^^^^^^^^^^
 {% for item in methods %}
 {% if item in inherited_members %}
 .. automethod:: {{ [objname, item] | join(".") }}
