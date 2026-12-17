@@ -20,18 +20,21 @@ import deerlab as dl
 # %%
 # Simulated data
 # --------------
-# A 4-pulse DEER signal of a distance distribution with three Gaussian components at 2.5, 3.5 and 4.8 nm.
+# A 4-pulse DEER signal of a distance distribution with three Gaussian components at 2.5, 3.5 and 4.8 nm. The
+# data are simulated with two dipolar pathways: the main one (refocusing at ``tau1``) and a weak one (2% of the
+# echo, refocusing at ``tau1+tau2``). They are fitted with the main pathway only, as is often done.
 
-tau1, tau2 = 0.5, 5.0           # Inter-pulse delays, μs
-t = np.arange(0.1, tau2+tau1, 0.016) # Dipolar evolution time, μs
-r = np.linspace(1.5, 7, 200)    # Distance axis, nm
+tau1, tau2 = 0.5, 5.0                   # Inter-pulse delays, μs
+t = np.arange(0.1, tau2 + tau1, 0.016)  # Dipolar evolution time, μs
+r = np.linspace(1.5, 7, 200)            # Distance axis, nm
 
-experiment = dl.ex_4pdeer(tau1, tau2, pathways=[1,4])
 Pmodel = deepcopy(dl.dd_gauss3)
-Vmodel = dl.dipolarmodel(t, r, Pmodel=Pmodel, experiment=experiment)
-
 truth = dict(mean1=2.5, std1=0.15, mean2=3.5, std2=0.2, mean3=4.8, std3=0.25, amp1=0.3, amp2=0.4, amp3=0.3)
-Vexp = Vmodel(lam1=0.4,lam4=0.02, reftime1=tau1,reftime4=tau1+tau2, conc=150, **truth) + dl.whitegaussnoise(t, 0.01, seed=2)
+Vsim = dl.dipolarmodel(t, r, Pmodel=Pmodel, experiment=dl.ex_4pdeer(tau1, tau2, pathways=[1, 4]))
+Vexp = Vsim(lam1=0.4, lam4=0.02, reftime1=tau1, reftime4=tau1 + tau2, conc=150, **truth) + dl.whitegaussnoise(t, 0.01, seed=0)
+
+# Model fitted to the data: the main pathway only
+Vmodel = dl.dipolarmodel(t, r, Pmodel=Pmodel, experiment=dl.ex_4pdeer(tau1, tau2, pathways=[1]))
 
 # %%
 # Single fit and multi-start fit
@@ -47,7 +50,7 @@ print(f"Single fit:      reduced chi2 = {single.stats['chi2red']:.3f}, means = {
 print(f"Multi-start fit: reduced chi2 = {multi.stats['chi2red']:.3f}, means = {multi.mean1:.2f}, {multi.mean2:.2f}, {multi.mean3:.2f} nm")
 
 # %%
-# The single fit turns one Gaussian into a very broad component and describes the peaks with the other two.
+# The single fit pushes one Gaussian outside the distance axis and describes the data with the other two.
 # The multi-start fit finds all three components.
 #
 # Nothing more is needed to use the result: ``multi`` is the best fit. To check how the runs went, print
@@ -94,5 +97,3 @@ axs[1].set_ylabel('$P(r)$ (nm$^{-1}$)')
 axs[1].legend(frameon=False)
 plt.tight_layout()
 plt.show()
-
-# %%
