@@ -1,6 +1,7 @@
 
 from deerlab.utils import assert_docstring
 import numpy as np
+import scipy.linalg
 from deerlab import dipolarkernel, regoperator, selregparam, whitegaussnoise
 from deerlab.dd_models import dd_gauss,dd_gauss2
 from deerlab.utils import assert_docstring
@@ -152,6 +153,40 @@ def test_rgcv_functional(dataset, design_matrix, regularization_matrix):
 
     functional = _evalalpha(alpha, y, A, L, solver, 'rgcv', None, np.ones_like(y))[0]
     assert np.isclose(functional, reference)
+# ======================================================================
+
+@pytest.mark.parametrize('N, n, alpha', [(100, 80, 0.05), (50, 300, 1e-7)], ids=['N>n', 'N<n'])
+@pytest.mark.parametrize('criterion', ['cv','gcv','rgcv','srgcv','aic','bic','aicc','rm','mcl'])
+def test_hat_matrix_functionals(criterion, N, n, alpha):
+    "Check the selection functionals against their definitions with the N×N hat matrix, for more and for fewer data points than linear parameters"
+    from deerlab.selregparam import _evalalpha
+    t, r = np.linspace(0,5,N), np.linspace(2,5,n)
+    A, L, noiselvl = dipolarkernel(t,r), regoperator(r,2,includeedges=True), 0.01
+    y = A@dd_gauss(r,3,0.2) + whitegaussnoise(t,noiselvl,seed=1)
+    weights = np.linspace(0.5,2,N)
+    wA = weights[:,np.newaxis]*A
+    solver = lambda AtA, Aty: np.linalg.solve(AtA, Aty)
+    # Reference without inverting AᵀA + α²LᵀL, which is ill-conditioned for N < n and small α:
+    # with [wA; αL] = QR and Q₁ the first N rows of Q, H = Q₁Q₁ᵀ and pA = R⁻¹Q₁ᵀ
+    Q, R = np.linalg.qr(np.vstack([wA, alpha*L]))
+    pA = scipy.linalg.solve_triangular(R, Q[:N].T)
+    H = Q[:N]@Q[:N].T
+    res = weights*(A@pA@(weights*y) - y)
+    RSS, trH = np.sum(res**2), np.trace(H)
+    reference = {
+        'cv': np.sum((res/(1 - np.diag(H)))**2),
+        'gcv': RSS/(1 - trH/N)**2,
+        'rgcv': RSS/(1 - trH/N)**2*(0.9 + 0.1*np.trace(H@H)/N),
+        'srgcv': RSS/(1 - trH/N)**2*(0.8 + 0.2*np.trace(pA.T@pA)/N),
+        'aic': N*np.log(RSS/N) + 2*trH,
+        'bic': N*np.log(RSS/N) + np.log(N)*trH,
+        'aicc': N*np.log(RSS/N) + 2*N/(N - trH - 1)*trH,
+        'rm': RSS/np.linalg.norm(A.T@(np.eye(N) - H)),
+        'mcl': RSS + 2*noiselvl**2*trH - 2*N*noiselvl**2,
+    }[criterion]
+
+    functional = _evalalpha(alpha, y, A, L, solver, criterion, noiselvl, weights)[0]
+    assert np.isclose(functional, reference, rtol=1e-8)
 # ======================================================================
 
 def test_gml_functional():
