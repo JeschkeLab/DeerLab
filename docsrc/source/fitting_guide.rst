@@ -108,8 +108,41 @@ Manual specification
 
 The value of the regularization penalty weight can also be manually specified and fixed to a value for the whole optimization. This can be done via the aforementioned ``regparam`` keyword argument by specifying a value instead of a selection functional :: 
 
-    # Fit the model to the data, using a fixed regularization weight 
-    result = dl.fit(model,y, regparam=0.05) 
+    # Fit the model to the data, using a fixed regularization weight
+    result = dl.fit(model,y, regparam=0.05)
+
+
+.. _fitting_guide_solvers:
+
+Choosing the linear solver
+--------------------------
+
+At every step of the non-linear optimization, ``fit`` solves the linear part of the objective above for `\theta_\mathrm{lin}`. Linear parameters are usually non-negative, for example a distance distribution or the amplitudes of a multi-Gaussian distribution. The linear part is then a non-negative least-squares (NNLS) problem, solved many times per fit. Linear parameters with another lower bound are solved the same way, shifted by their bound. With one or two linear parameters, the problem is solved in closed form, whatever the solver.
+
+The solver is chosen with the ``nnlsSolver`` keyword argument ::
+
+    # Fit the model to the data, using the DAQP solver
+    result = dl.fit(model, y, nnlsSolver='daqp')
+
+The default, ``'scipy'``, needs no additional package and gives the exact solution. The other solvers need an optional package (see :ref:`optional_solvers`):
+
+==============  ===========================  ==============================================  ==========================================================
+``nnlsSolver``  Package                      Method                                          Notes
+==============  ===========================  ==============================================  ==========================================================
+``'scipy'``     SciPy (always installed)     Lawson–Hanson active set                        Default. Exact.
+``'daqp'``      ``daqp`` (optional)          Dual active set                                 The fastest solver. Exact for practical purposes.
+``'qp'``        ``quadprog`` (optional)      Goldfarb–Idnani dual active set                 Exact. Slower for large problems (several hundred distances).
+``'cvx'``       ``cvxopt`` (optional)        Interior point                                  Approximate: distributions can deviate by up to about 1% of their maximum. The default before ``'scipy'``.
+``'fnnls'``     none                         Fast NNLS (Bro and De Jong)                     Not recommended for large problems, where it can return wrong solutions.
+==============  ===========================  ==============================================  ==========================================================
+
+When to change the solver:
+
+* **Speed.** Most of the time of a fit with a distance distribution goes into these solves. ``'daqp'`` is the fastest solver on all systems we tested. On macOS, where NumPy and SciPy use Apple's Accelerate library, ``'scipy'`` is the slowest of the exact solvers for large problems, so installing ``daqp`` pays off there in particular.
+* **Reproducing earlier results.** Fits made with DeerLab versions that used ``'cvx'`` by default can be repeated with ``nnlsSolver='cvx'``. Fits with ``'scipy'`` can differ slightly, because ``'cvx'`` does not reach the exact solution.
+* **Checking a result.** The exact solvers (``'scipy'``, ``'daqp'``, ``'qp'``) should give the same fit. A clear difference between them points to a numerically difficult problem, for example an unregularized fit with nearly identical columns in the model matrix.
+
+The same ``nnlsSolver`` argument is accepted by ``snlls``, and the solvers can also be called directly (e.g. :ref:`scipynnls`, :ref:`daqpnnls`).
 
 
 Adding penalties

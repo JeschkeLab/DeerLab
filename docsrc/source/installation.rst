@@ -72,7 +72,7 @@ Install a single group the same way as ``all-solvers``, for example::
 
 		python -m pip install "deerlab[daqp]"
 
-The quotes stop some terminals (e.g. zsh on macOS) from interpreting the square brackets. A solver is chosen with the ``nnlsSolver`` argument of :ref:`fit` or :ref:`snlls`, for example ``dl.fit(model, Vexp, nnlsSolver='daqp')``. Selecting a solver whose package is not installed raises an error that says which package to install.
+The quotes stop some terminals (e.g. zsh on macOS) from interpreting the square brackets. A solver is chosen with the ``nnlsSolver`` argument of :ref:`fit` or :ref:`snlls`, for example ``dl.fit(model, Vexp, nnlsSolver='daqp')``. Selecting a solver whose package is not installed raises an error that says which package to install. How to choose a solver is explained in the :ref:`fitting guide <fitting_guide_solvers>`.
 
 Importing DeerLab
 ------------------
