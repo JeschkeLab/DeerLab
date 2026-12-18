@@ -47,14 +47,14 @@ def test_nnls(benchmark, solver, n):
     problems = regularized_problems(n)
     reference = [solvers.qpnnls(AtA, Atb) if solvers.solve_qp is not None else None for AtA, Atb in problems]
 
-    # Under the BLAS thread limit that fits run with (cvxopt's own OpenBLAS is otherwise multi-threaded)
+    # With the BLAS thread limit of fits (cvxopt's OpenBLAS is multi-threaded otherwise)
     @limit_blas_threads
     def search():
         return [solve(AtA, Atb) for AtA, Atb in problems]
 
     xs = benchmark.pedantic(search, rounds=10, iterations=1, warmup_rounds=1)
 
-    # Check the distribution, not only the objective: maximal deviation from quadprog's exact solution
+    # Maximal deviation of the distribution from quadprog's exact solution
     for x, xref in zip(xs, reference):
         if xref is not None:
             assert np.max(np.abs(x - xref))/np.max(xref) <= tolerance

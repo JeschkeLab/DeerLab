@@ -74,7 +74,7 @@ def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, n
     if noiselvl is None: 
         noiselvl = noiselevel(y)
 
-    # Set up the fit once: the full fit and the fits along the profiles are all solves of the same problem
+    # Set up once: the fit and the profile points solve the same problem
     if verbose:
         print(f'Profile analysis routine started.')
         print(f'Performing full model fit...')
@@ -113,9 +113,8 @@ def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, n
         else:
             profile_grids[parameter] = grids[parameter]
 
-    # Each profile is computed along two chains of grid points, walking up and down from the point
-    # closest to the fitted value. The chains are independent, such that they can run in parallel
-    # and the result does not depend on the number of cores.
+    # Two independent chains per profile, up and down from the fitted value: they run in
+    # parallel and the result does not depend on the number of cores
     chains = []
     for parameter,grid in profile_grids.items():
         closest = np.argmin(np.abs(np.squeeze(grid) - getattr(fitresult,parameter)))
@@ -127,7 +126,7 @@ def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, n
     uq = _sample_uq(setup.penalties)
 
     def profile_chain(parameter, indices):
-        "Profile objective function at the grid points of a chain, starting from the solution of the full fit"
+        "Profile objective at the grid points of a chain, starting from the fitted values"
         grid = profile_grids[parameter]
         nonlin_frozen = setup.nonlinfrozen.copy()
         state = setup.state

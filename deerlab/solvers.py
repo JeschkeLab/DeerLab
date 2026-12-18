@@ -656,11 +656,10 @@ class SNLLSProblem:
     jacobian : string, optional
         Jacobian of the residuals used to optimize the non-linear parameters:
 
-        * ``'2-point'`` - Finite differences of the residuals, each of which solves the linear problem (default).
-        * ``'varpro'`` - Exact variable-projection Jacobian (Golub and Pereyra), from finite differences of
-          the model alone. Much cheaper, but for models whose linear parameters switch components on and off
-          (e.g. amplitudes of parametric distributions), a component switched off (amplitude at its bound)
-          has exactly zero derivatives and cannot be recovered. Finite differences are used with ``extrapenalty``.
+        * ``'2-point'`` - Finite differences of the residuals (default).
+        * ``'varpro'`` - Exact variable-projection Jacobian (Golub and Pereyra). Cheaper, but a component
+          with zero amplitude has zero derivatives and cannot be switched back on. Not used with
+          ``extrapenalty``.
 
     Other parameters are those of :func:`snlls`, except ``uq`` and ``modeluq``, which are set per solve.
     """
@@ -681,7 +680,7 @@ class SNLLSProblem:
         # Settings to parse the datasets passed to solve()
         self._data_settings = dict(weights=weights, noiselvl=noiselvl, masks=mask, subsets=subsets)
 
-        # Parse multiple datsets and non-linear operators into a single concatenated vector/matrix
+        # Concatenate multiple datasets and design matrices
         y, Amodel, weights, mask, subsets, noiselvl = parse_multidatasets(y, Amodel, weights, noiselvl, masks=mask, subsets=subsets)
 
         if not callable(Amodel):
@@ -703,7 +702,7 @@ class SNLLSProblem:
             raise RuntimeError(f"The number of elements ({np.shape(A0)[0]}) in the model's output does not match the number of elements ({np.shape(y)[0]}) in the data.")
         self._Ny = np.shape(y)[0]
 
-        # Complex-valued data and design matrices are fitted as stacked real and imaginary parts
+        # Complex-valued problems are fitted as stacked real and imaginary parts
         self._complexy = np.iscomplexobj(y)
         self._complexA = np.iscomplexobj(A0)
         Amodel__ = Amodel
@@ -947,10 +946,8 @@ class SNLLSProblem:
             """
             Effective number of linear parameters
             -------------------------------------
-            Trace of the hat matrix H = Aw (Aw^T Aw + alpha^2 L^T L)^-1 Aw^T of the (regularized)
-            linear problem, with Aw the weighted design matrix. Computed as in the selection of the
-            regularization parameter, which also handles a numerically singular Aw^T Aw + alpha^2 L^T L.
-            Only needed at the solution, for the goodness-of-fit statistics.
+            Trace of the hat matrix H = Aw (Aw^T Aw + alpha^2 L^T L)^-1 Aw^T, with Aw the weighted
+            design matrix, computed as in selregparam. Used for the goodness-of-fit statistics.
             """
             if Nlin_notfrozen==0:
                 return 0
@@ -983,7 +980,7 @@ class SNLLSProblem:
                 if type(regparam) is str:
                     if Nnonlin_notfrozen>0:
                         # If the parameter vector has not changed by much...
-                        # (relative change for |p|>=1, absolute change below, as in the finite-difference steps of least_squares)
+                        # (relative change for |p|>=1, absolute below)
                         if check and np.all(np.abs(p - par_prev) <= alphareopt*np.maximum(np.abs(p),1)):
                             # ...use the alpha optimized in the previous iteration
                             optimize_alpha = False
@@ -1037,21 +1034,14 @@ class SNLLSProblem:
             """
             Variable-projection Jacobian
             ----------------------------
-            Jacobian of the residual vector r(p) = At(p) x(p) - yt, with the augmented design matrix
-            At = [W A; alpha L] and data yt = [W y; 0], where the linear parameters x(p) solve the
-            linear problem. For the free linear parameters F (not frozen and not at a bound), x_F(p)
-            is the least-squares solution with At_F, and the derivative of the residual with respect to
-            the non-linear parameter p_j is (Golub and Pereyra [1], their Eq. 4.1):
+            Jacobian of r(p) = At(p) x(p) - yt, with At = [W A; alpha L], yt = [W y; 0] and x(p)
+            the solution of the linear problem. For the free linear parameters F (not frozen, not
+            at a bound), Golub and Pereyra [1], Eq. 4.1, at fixed alpha:
 
                 dr/dp_j = P (dAt/dp_j) x - At_F (At_F^T At_F)^-1 (dAt_F/dp_j)^T r
 
-            with P = I - At_F (At_F^T At_F)^-1 At_F^T the projection onto the complement of the range of
-            At_F, and dAt/dp_j = [W dA/dp_j; 0]. The first term (Kaufman's approximation) accounts for
-            the change of x(p) to first order, the second for its dependence on the residual. Both are
-            exact: this is the Jacobian of r(p), at fixed regularization parameter.
-
-            The derivatives of A are computed by finite differences of the model alone, so no linear
-            problem is solved.
+            with P = I - At_F (At_F^T At_F)^-1 At_F^T and dAt/dp_j = [W dA/dp_j; 0]. dA/dp_j is
+            computed by finite differences of the model alone, without solving linear problems.
 
             [1] G. Golub, V. Pereyra, SIAM J. Numer. Anal. 10 (1973) 413-432. The differentiation of
                 pseudo-inverses and nonlinear least squares problems whose variables separate.
@@ -1065,8 +1055,8 @@ class SNLLSProblem:
                 # All linear parameters frozen: r(p) = W(A(p)x - y) with constant x
                 return Jacobian(lambda p_: (weights*(Amodel(p_)@x))[mask], p, lb_red, ub_red, f0=(weights*(A@x))[mask])
 
-            # Free linear parameters: not frozen and not at a bound (an interior-point NNLS solution
-            # leaves the active parameters at ~1e-12 of the largest one)
+            # Free linear parameters: not frozen and not at a bound (with a tolerance for the
+            # ~1e-12 that interior-point solvers leave at the bound)
             xred = x[~lin_frozen]
             tol = 1e-8*np.max(np.abs(xred)) if np.any(xred!=0) else 0
             free = (xred > lbl[~lin_frozen] + tol) & (xred < ubl[~lin_frozen] - tol)
@@ -1074,7 +1064,7 @@ class SNLLSProblem:
             WA = lambda A_: (weights[:,np.newaxis]*A_)[mask]
             Aw = WA(A[:,~lin_frozen])[:,free]
 
-            # Derivatives of W A(p) x and of (W A_F(p))^T r, at fixed x and r, from the same model evaluations
+            # d(W A x)/dp and d((W A_F)^T r)/dp at fixed x and r, from the same model calls
             def products(p_):
                 WAp = WA(Amodel(p_))
                 return np.concatenate((WAp@x, WAp[:,~lin_frozen][:,free].T@res))
@@ -1086,8 +1076,8 @@ class SNLLSProblem:
             if includeRegularization:
                 LF = L[:,free]
                 AtA = AtA + alpha**2*LF.T@LF
-            # Both terms are At_F times the solution of an n_F-by-n_F system: At_F (C1 - C2) with
-            # C1 = (At_F^T At_F)^-1 At_F^T [D; 0] and C2 = (At_F^T At_F)^-1 V
+            # Both terms in one solve: J = [D; 0] - At_F C,
+            # with C = (At_F^T At_F)^-1 (At_F^T [D; 0] + V)
             C = _solve(AtA, Aw.T@D + V)
             J = D - Aw@C
             if includeRegularization:
@@ -1136,8 +1126,7 @@ class SNLLSProblem:
                 raise TypeError('Multistart optimization cannot be used with unconstrained non-linear parameters.')
             multiStartPar0 = multistarts(self._multistart, par0_red, lb_red, ub_red)
 
-            # Jacobian of the residuals. The variable-projection one requires x(p) to minimize the residuals,
-            # which is not the case with custom penalties: finite differences of the residuals are used instead
+            # The varpro Jacobian needs x(p) to minimize the residuals, which penalties break
             jacobian = JacobianFcn if self._jacobian=='varpro' and not includeExtrapenalty else '2-point'
 
             # Pre-allocate containers for multi-start run
@@ -1190,7 +1179,7 @@ class SNLLSProblem:
                 "Get the uncertainty quantification for a subset of parameters"
 
                 subset_model = lambda x: x[subset]
-                # The Jacobian of the selection is the selection matrix: no finite differences needed
+                # The Jacobian of a selection is the selection matrix
                 selection = np.eye(len(uq_full.mean))[subset]
                 uq_subset = uq_full.propagate(subset_model,lb=subset_lb, ub=subset_ub, jacobian=selection)
 
@@ -1198,7 +1187,7 @@ class SNLLSProblem:
             #-----------------------------------------------------------------------------
 
             def residuals_fixedlin(pnonlin):
-                "Residual vector as a function of all non-linear parameters, at the fitted linear parameters"
+                "Residuals as a function of the non-linear parameters, at the fitted linear ones"
                 res = (weights*(_Amodel(pnonlin)@linfit - y))[mask]
                 if includeExtrapenalty:
                     for penalty in extrapenalty_:
@@ -1207,11 +1196,10 @@ class SNLLSProblem:
                     res = np.concatenate((res,_penalty_augmentation(alpha, L, linfit[~lin_frozen],'residual')))
                 return res
 
-            # Jacobian (non-linear part), at fixed linear parameters. The Gauss-Newton covariance from
-            # J = [∂r/∂θ, ∂r/∂x] is then that of (θ,x). The Jacobian of the variable-projection residual,
-            # with x re-solved at each θ, would give the covariance of (θ, x - (dx/dθ)θ) instead.
+            # Non-linear Jacobian at fixed linear parameters: J = [∂r/∂θ, ∂r/∂x] gives the
+            # covariance of (θ, x)
             Jnonlin = Jacobian(residuals_fixedlin,nonlinfit,lb,ub)
-            # Jacobian (linear part). A single linear parameter has no trapezoid area, so its magnitude is used instead.
+            # Linear Jacobian, scaled by the area of x (its magnitude for a single parameter)
             scale = np.trapezoid(linfit,np.arange(Nlin)) if Nlin>1 else np.sum(np.abs(linfit))
             if scale==0 or not np.isfinite(scale):
                 scale = 1
@@ -1227,7 +1215,7 @@ class SNLLSProblem:
             Jlin *= scale
             # Full Jacobian
             J = np.concatenate((Jnonlin,Jlin),axis=1)
-            # Frozen parameters are not fitted: zero columns leave them out of the covariance of the others
+            # Zero columns leave the frozen parameters out of the covariance
             frozen = np.concatenate([nonlin_frozen,lin_frozen])
             J[:,frozen] = 0
 
@@ -1239,12 +1227,10 @@ class SNLLSProblem:
             lbs = np.concatenate((lb, lbl))
             ubs = np.concatenate((ub, ubl))
 
-            # The linear columns of J were multiplied by scale, i.e. F holds the covariance of
-            # linfit/scale: scaling their rows by scale scales the linear block by scale² and
-            # the non-linear/linear cross-covariances by scale
+            # Undo the scaling of the linear columns of J
             covfactor[lin_subset,:] *= scale
 
-            # Frozen parameters have no uncertainty: zero rows give zero rows and columns of C
+            # Frozen parameters have no uncertainty
             covfactor[frozen,:] = 0
 
             # Construct the uncertainty quantification object
@@ -1279,7 +1265,7 @@ class SNLLSProblem:
         def ymodel(n):
             return lambda p: Asubset(n,p[nonlin_idx])@p[lin_idx]
         def yjacobian(n):
-            "Jacobian of the n-th model response: finite differences for the non-linear parameters, exact for the linear ones"
+            "Jacobian of the n-th model response (finite differences for the non-linear parameters)"
             def jacobian():
                 if len(nonlin_idx)>0:
                     fcn = lambda pnonlin: Asubset(n,pnonlin)@linfit
@@ -1650,7 +1636,7 @@ def daqpnnls(AtA, Atb):
     AtA = np.ascontiguousarray(AtA, dtype=float)
     Atb = np.ascontiguousarray(Atb, dtype=float)
     N = len(Atb)
-    # No general constraints (A is 0×N): the N bounds apply to x directly, 0 <= x <= inf
+    # Bounds only (no general constraints): 0 <= x <= inf
     x, _, exitflag, _ = daqp.solve(AtA, -Atb, np.zeros((0, N)), np.full(N, np.inf), np.zeros(N))
     if exitflag < 1:
         return scipynnls(AtA, Atb)
@@ -1699,8 +1685,7 @@ def scipynnls(AtA, Atb):
         R = scipy.linalg.cholesky(G, lower=False, check_finite=False)
         d = scipy.linalg.solve_triangular(R, h, trans='T', check_finite=False)
     except np.linalg.LinAlgError:
-        # Singular AtA (e.g. a zero column of A, or no regularization): use the square root of
-        # its positive eigenvalues, G = Rᵀ R with R = √Λ Vᵀ on the range of G
+        # Singular AtA (e.g. a zero column): G = Rᵀ R with R = √Λ Vᵀ on its range
         w, V = np.linalg.eigh(G)
         keep = w > len(w)*np.finfo(float).eps*np.max(np.abs(w))
         sqw = np.sqrt(w[keep])

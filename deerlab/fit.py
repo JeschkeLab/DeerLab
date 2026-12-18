@@ -516,14 +516,13 @@ def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None
 
     # Non-parametric models have a vector of linear parameters (e.g. a distance distribution)
     nonparametric = any(np.all(model._params[key].linear) and model._params[key].size>1 for key in model._order())
-    # With reg='auto', regularize only non-parametric models, or if the user gave a regularization parameter or operator
+    # reg='auto': regularize non-parametric models, or if regparam or regop is given
     requested = kwargs.get('regop') is not None or not isinstance(regparam,str)
     if isinstance(reg,str) and reg=='auto' and not nonparametric and not requested:
         reg = False
 
-    # Set up the separable non-linear least-squares problem once: the fit, the penalty-weight
-    # search, the bootstrap samples and the profile points are all solves of it. The set-up includes
-    # the decision whether to regularize (reg='auto'), which is thus made once, at the start values.
+    # Set up the SNLLS problem once: the fit, the weight search, the bootstrap and the profiles
+    # all solve it. reg='auto' is thus decided once, at the start values.
     uq = kwargs.pop('uq', True)
     Amodel_fcn = lambda param: model._fcn(constants,param)
 
@@ -539,11 +538,8 @@ def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None
         else:
             floored[:] = False
 
-    # Fits use the exact variable-projection Jacobian, except if several amplitudes of a parametric model
-    # can reach zero (e.g. both Gaussians of dd_gauss2, with regularization): a component with zero amplitude
-    # has an exact Jacobian of zero for its non-linear parameters (e.g. its mean and width), and the fit could
-    # not switch it back on. Finite differences of the residuals, which re-solve the linear problem, are used
-    # then. A component held at the amplitude floor above still has a non-zero Jacobian.
+    # Exact (varpro) Jacobian, unless several amplitudes can reach zero (no floor): a component
+    # at zero amplitude has a zero Jacobian for its shape and could not switch back on.
     switchable = (lbl==0) & ~frozenl.astype(bool)
     jacobian = '2-point' if not nonparametric and np.sum(switchable)>=2 else 'varpro'
     problem = SNLLSProblem(y, Amodel_fcn, par0, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights,
@@ -554,16 +550,13 @@ def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None
     solve_settings = {'uq': 'full' if uq else 'none', 'state': None}
     def fitfcn(y,penweights):
         result, state = problem.solve(y, extrapenalty=extrapenalties(penweights), **solve_settings)
-        # Keep the penalty weights this fit was run with, and the solver state at its solution
+        # Keep the penalty weights and the solver state of this fit
         result._penweights = penweights
         result._state = state
         return result
 
-    # Prepare outer optimization of the penalty weights, if necessary. All fits of the weight
-    # search start from the same start values: starting each from the solution at a previous
-    # weight is 2-7 times faster, but changes the selection functional by about as much as it
-    # varies near its minimum (the fits re-select the regularization parameter), which moves
-    # the selected weight.
+    # Outer optimization of the penalty weights. All its fits start from par0: warm starts
+    # are 2-7 times faster but shift the selected weight.
     fitfcn = _outerOptimization(fitfcn,penalties,sigmas)
 
     return SimpleNamespace(model=model, y=y, ysplit=ysplit, noiselvl=noiselvl, penalties=penalties, problem=problem,
@@ -599,10 +592,9 @@ def _run_fit(setup, bootstrap=0, bootcores=1):
 
     # If requested, perform a bootstrap analysis
     if bootstrap>0:
-        # Warm start: the resampled datasets are close to the original one, so start their fits
-        # from the solution of the original fit, which takes fewer iterations
+        # Start the fits of the resampled datasets from the fitted values
         solve_settings['state'] = fitresults._state
-        # Only the fitted parameters and models of the samples are used
+        # Only the fitted parameters and models are used
         solve_settings['uq'] = _sample_uq(penalties)
         def bootstrap_fcn(ysim):
             fit = fitfcn(np.concatenate(ysim))
