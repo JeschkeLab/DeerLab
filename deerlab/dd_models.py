@@ -1079,6 +1079,23 @@ dd_wormgauss.std.set(description='Gaussian standard deviation', lb=0.01, ub=5, p
 dd_wormgauss.__doc__ = _dd_docstring(dd_wormgauss,notes) +  docstr_example('dd_wormgauss')
 
 
+#=======================================================================================
+#                           Positions on the distance axis
+#=======================================================================================
+# Parameters that place a feature of P(r) at a distance: a mean, center, location, mode or edge.
+# The dipolar kernel only sees distances on the distance axis r. A feature placed outside r adds
+# nothing to the signal, its parameters become flat, and a fit started there can stall or end there.
+# fit therefore draws multistart start points of these parameters only within the range of r.
+# Their bounds are not changed. Radii, thicknesses, lengths and widths are not positions (a sphere
+# of radius R gives distances up to 2R).
+for _model,_names in [(dd_gauss,['mean']), (dd_gauss2,['mean1','mean2']), (dd_gauss3,['mean1','mean2','mean3']),
+                      (dd_gengauss,['mean']), (dd_skewgauss,['center']), (dd_rice,['location']),
+                      (dd_rice2,['location1','location2']), (dd_rice3,['location1','location2','location3']),
+                      (dd_circle,['center']), (dd_cos,['center']), (dd_triangle,['mode']), (dd_uniform,['left','right'])]:
+    for _name in _names:
+        getattr(_model,_name)._distance_position = True
+
+
 # ---------------------------------------------------------------------------
 # Return a fresh deepcopy on every attribute access so that modifications
 # to a retrieved model never affect the global template.

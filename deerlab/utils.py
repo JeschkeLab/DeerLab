@@ -1,9 +1,11 @@
 from copy import Error
 import re
+import itertools
 import warnings
 import numpy as np
 import scipy as scp
 import scipy.optimize as opt
+from scipy.stats import qmc
 from types import FunctionType
 from functools import wraps
 import pickle
@@ -640,55 +642,86 @@ def isnumeric(obj):
 #===============================================================================
 
 #===============================================================================
-def multistarts(n,x0,lb,ub):
-    """
+def multistarts(n,x0,lb,ub,select=None,grids=None,seed=None):
+    r"""
     Generate multiple starting points
 
-    This function generates multiple starting points for optimization, based on a given initial point,
-    lower bounds, and upper bounds. If `n` is positive, `n-1` new points are generated within the bounds,
-    excluding the bounds themselves.
+    Generates start points for a multi-start optimization. The first start point is always ``x0``.
+    The other ones vary only the selected parameters, either as a Latin hypercube sample within
+    their bounds or as the full grid of given values. The other parameters stay at ``x0``.
 
     Parameters
     ----------
-    n : int
-        The number of starting points to generate.
+    n : int or None
+        Total number of start points, ``x0`` included. Must be ``None`` when ``grids`` is given.
     x0 : array_like
         The initial point.
     lb : array_like
-        The lower bounds for the starting points.
+        The lower bounds of the parameters.
     ub : array_like
-        The upper bounds for the starting points.
+        The upper bounds of the parameters.
+    select : array_like of int or bool, optional
+        Indices (or boolean mask) of the parameters to vary. By default, all parameters with a
+        finite lower and upper bound. A selected parameter with an infinite bound needs a grid.
+    grids : list of array_like, optional
+        Values of each selected parameter, in the order of ``select``. The start points are ``x0``
+        plus the full grid of these values. Cannot be combined with ``n``.
+    seed : int or numpy.random.Generator, optional
+        Seed of the Latin hypercube sample. By default, a fixed seed, so that the start points
+        are reproducible.
 
     Returns
     -------
-    x0 : ndarray
-        The starting points.
+    starts : ndarray
+        The start points, of shape ``(Nstarts, len(x0))``. The first row is ``x0``.
     """
     # Ensure a 1D-vector
     x0 = np.atleast_1d(np.squeeze(x0)).astype(float)
     lb = np.atleast_1d(np.squeeze(lb)).astype(float)
     ub = np.atleast_1d(np.squeeze(ub)).astype(float)
 
-    if n<0:
-        raise ValueError('The number of requested starting points must be n>0.') 
-
     if len(x0) != len(lb) or len(x0) != len(ub):
-        raise ValueError('The lower/upper bound size(s) are not compatible with the initial guess vector x0.') 
+        raise ValueError('The lower/upper bound size(s) are not compatible with the initial guess vector x0.')
 
-    _x0 = x0.copy()
-    # Generate n-1 new starting points within the bounds (excluding the bounds)
-    if n>1:
-        x0 = np.linspace(lb,ub,n+2)[1:-1,:]
+    # Parameters to vary
+    finite = np.isfinite(lb) & np.isfinite(ub)
+    if select is None:
+        select = np.flatnonzero(finite)
     else:
-        x0 = [x0]
+        select = np.atleast_1d(select)
+        select = np.flatnonzero(select) if select.dtype==bool else select.astype(int)
 
-    # If there is some NaN or inf value (just put the original start value)
-    for x, in zip(x0):
-        x[np.isnan(x)] = _x0[np.isnan(x)]
-        x[np.isinf(x)] = _x0[np.isinf(x)]
-    
-    return x0
+    # Full grid of given values
+    if grids is not None:
+        if n is not None:
+            raise ValueError('Start points from grids cannot be combined with a number of start points.')
+        if len(grids) != len(select):
+            raise ValueError(f'One grid per selected parameter is needed ({len(select)} selected, {len(grids)} grids given).')
+        grid = np.array(list(itertools.product(*[np.atleast_1d(g).astype(float) for g in grids])))
+        starts = np.tile(x0,(len(grid)+1,1))
+        starts[1:,select] = grid
+        return starts
+
+    if n is None or n<1:
+        raise ValueError('The number of requested starting points must be n>=1.')
+    if n==1:
+        return x0[np.newaxis,:]
+
+    if len(select)==0:
+        raise ValueError('Multistart needs at least one parameter with finite lower and upper bounds, or a grid.')
+    unbounded = select[~finite[select]]
+    if len(unbounded)>0:
+        raise ValueError(f'The selected parameter(s) at position(s) {list(unbounded)} have an infinite bound. Give a grid for them.')
+
+    # Latin hypercube sample within the bounds of the selected parameters: along each
+    # parameter, every one of the equal strata of its range holds exactly one start point
+    rng = np.random.default_rng(0 if seed is None else seed)
+    sample = qmc.LatinHypercube(d=len(select),rng=rng).random(n-1)
+    starts = np.tile(x0,(n,1))
+    starts[1:,select] = qmc.scale(sample,lb[select],ub[select])
+    return starts
 #===============================================================================
+
 
 # pytest is only needed by the test helper skip_on (install via `pip install -e . --group test`)
 try:

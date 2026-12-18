@@ -38,7 +38,7 @@ def set_num_threads(n=1):
     same time in several threads, the first one to start sets the limit and the last one to
     return restores the previous setting.
 
-    Parallel workers (``cores>1`` or ``bootcores>1``) use the same setting. They never use more
+    Parallel workers (``cores>1``) use the same setting. They never use more
     threads than joblib gives each worker (the number of cores divided by the number of workers).
 
     This has no effect when the BLAS library does not expose its thread pool, as with

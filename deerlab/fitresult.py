@@ -4,7 +4,7 @@ import inspect
 import matplotlib.pyplot as plt
 import difflib
 from deerlab.classes import UQResult
-from deerlab.utils import Jacobian
+from deerlab.utils import Jacobian, formatted_table
 from deerlab.model import Model
 from copy import copy
 
@@ -47,6 +47,8 @@ class FitResult(dict):
         * ``stats['aicc']`` - Corrected Akaike information criterion
         * ``stats['bic']`` - Bayesian information criterion
         * ``stats['autocorr']`` - Autocorrelation based on Durbin–Watson statistic
+    multistart : :ref:`MultiStartResult`
+        Results of all runs of a multistart fit. Only present when more than one start was run.
 
 
     nonlin : ndarray
@@ -424,6 +426,10 @@ class FitResult(dict):
                 return None
             elif isinstance(obj, list):
                 return [_prepare_value(item) for item in obj if not isinstance(item, Model)]
+            elif isinstance(obj, MultiStartResult):
+                d = {str(k): _prepare_value(v) for k, v in obj.items()}
+                d['__type__'] = 'MultiStartResult'
+                return d
             elif isinstance(obj, dict):
                 return {str(k): _prepare_value(v) for k, v in obj.items() if not isinstance(v, Model)}
             return obj
@@ -481,6 +487,9 @@ class FitResult(dict):
                 if obj.get('__type__') == 'UQResult':
                     resolved = {k: _resolve_deerlab_types(v) for k, v in obj.items() if k != '__type__'}
                     return UQResult.from_dict(resolved)
+                if obj.get('__type__') == 'MultiStartResult':
+                    return MultiStartResult({k: np.asarray(v) if k in ('par0','nonlin','lin','cost','success','nfev') else v
+                                             for k, v in obj.items() if k != '__type__'})
                 return {k: _resolve_deerlab_types(v) for k, v in obj.items()}
             elif isinstance(obj, list):
                 return [_resolve_deerlab_types(item) for item in obj]
@@ -491,4 +500,99 @@ class FitResult(dict):
         fit_result.update(_resolve_deerlab_types(fit_dict))
 
         return fit_result
+# ===========================================================================================
+class MultiStartResult(dict):
+# ========================================================================
+    r""" Results of all runs of a multistart fit, returned as ``fit.multistart`` by :ref:`fit` and :ref:`snlls`.
+
+    Nothing has to be done with it: the fit itself already returns the best run. It is there to check whether the
+    runs agree, or to look at the other minima. ``print(fit.multistart)`` shows one row per distinct minimum.
+
+    Attributes
+    ----------
+    par0 : ndarray
+        Start values of the non-linear parameters, one row per run. The first run starts from ``par0``.
+    nonlin : ndarray
+        Fitted non-linear parameters, one row per run.
+    lin : ndarray
+        Fitted linear parameters, one row per run.
+    cost : ndarray
+        Cost of each run at its solution; ``inf`` for a run that failed.
+    success : ndarray
+        Whether the optimizer of each run exited successfully.
+    message : list of str
+        Exit message of the optimizer of each run.
+    nfev : ndarray
+        Number of function evaluations of each run.
+    best : int
+        Index of the run with the lowest cost, the one returned by the fit.
+    names : list of str
+        Names of the non-linear parameters, in the order of the columns of ``par0`` and ``nonlin``.
+    basin : ndarray
+        Index of the minimum (row of ``basins``) that each run reached; ``-1`` for a run that failed.
+    basins : list of dict
+        One entry per distinct minimum, sorted by cost: ``cost``, ``count`` (number of runs that reached it),
+        ``runs`` (their indices) and ``nonlin`` (fitted non-linear parameters of its lowest-cost run).
+
+    Two runs reach the same minimum when their costs agree to a relative 1e-4 (a difference in \chi^2 far below 1). The parameters are not compared:
+    fits that differ only by swapped components, or by the parameters of a component whose amplitude is zero,
+    describe the same distribution and are one minimum.
+    """
+    _cost_tol = 1e-4
+
+    def __getattr__(self, attr):
+        try:
+            return self[attr]
+        except KeyError:
+            raise AttributeError(f"The multistart results have no attribute '{attr}'.")
+
+    __setattr__ = dict.__setitem__
+    __delattr__ = dict.__delitem__
+
+    def _group(self):
+        # Assign runs to minima in order of increasing cost: a run joins the first minimum it agrees with
+        cost = np.asarray(self['cost'],dtype=float)
+        basin = np.full(len(cost),-1)
+        representatives = []
+        for run in np.argsort(cost):
+            if not np.isfinite(cost[run]):
+                continue
+            for index,rep in enumerate(representatives):
+                if abs(cost[run]-cost[rep]) <= self._cost_tol*max(abs(cost[rep]),np.finfo(float).tiny):
+                    basin[run] = index
+                    break
+            else:
+                basin[run] = len(representatives)
+                representatives.append(run)
+        return basin, representatives
+
+    @property
+    def basin(self):
+        return self._group()[0]
+
+    @property
+    def basins(self):
+        basin, representatives = self._group()
+        return [dict(cost=self['cost'][rep], count=int(np.sum(basin==index)), runs=np.flatnonzero(basin==index),
+                     nonlin=self['nonlin'][rep]) for index,rep in enumerate(representatives)]
+
+    def __str__(self):
+        basins = self.basins
+        names = list(self['names'])
+        table = [['Minimum','Runs','Cost'] + names]
+        for index,basin in enumerate(basins):
+            table.append([index, basin['count'], f"{basin['cost']:.4g}"] + [f'{value:.3g}' for value in basin['nonlin']])
+        nruns = len(self['cost'])
+        nfailed = int(np.sum(~np.isfinite(np.asarray(self['cost'],dtype=float))))
+        summary = f"{nruns} runs, {int(np.sum(self['success']))} converged"
+        if nfailed>0:
+            summary += f", {nfailed} failed"
+        summary += f", {len(basins)} distinct minim{'um' if len(basins)==1 else 'a'}."
+        return formatted_table(table) + '\n' + summary
+
+    def __repr__(self):
+        return self.__str__()
+
+    def __dir__(self):
+        return list(self.keys()) + ['basin','basins']
 # ===========================================================================================

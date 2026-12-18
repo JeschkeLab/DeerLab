@@ -418,6 +418,8 @@ def dipolarmodel(t, r=None, Pmodel=None, Bmodel=bg_hom3d, experiment=None, param
             variables += [f'chol{j+1}{q+1}' for j in np.arange(q+1,Q)]
         Pmodel = Model(_Pmultivar,signature=variables)
         [getattr(Pmodel,f'rmean{q+1}').set(lb=0,ub=10,par0=3,unit='nm',description=f'Average inter-spin distance  #{q+1}') for q in range(Q)]
+        for q in range(Q):
+            getattr(Pmodel,f'rmean{q+1}')._distance_position = True
         [getattr(Pmodel,f'chol{q+1}{q+1}').set(lb=0,ub=6,par0=0.4,unit='nm',description=f'Cholesky factor ℓ{q+1}{q+1}') for q in range(Q)]
         for q in range(Q):
             [getattr(Pmodel,f'chol{j+1}{q+1}').set(lb=-1,ub=1,par0=0.0,unit='nm',description=f'Cholesky factor ℓ{j+1}{q+1}') for j in np.arange(q+1,Q)]
@@ -428,16 +430,19 @@ def dipolarmodel(t, r=None, Pmodel=None, Bmodel=bg_hom3d, experiment=None, param
             
     # Construct the signature of the dipolar signal model function
     signature = []
-    parameters,linearparam = [],[]
+    parameters,linearparam,roles = [],[],[]
     for model in [PathsModel,Bmodel,Pmodel]:
         if model is not None:
+            role = 'distribution' if model is Pmodel else 'experiment'
             for param in model._order():
                 if model._params[param].linear:
                     parameters.append(model._params[param])
+                    roles.append(role)
                     linearparam.append({'name':param,'vec':model._params[param].size,'normalization':model._params[param].normalization})
                 elif not (model==Bmodel and param=='lam'):
                     signature.append(param)
                     parameters.append(model._params[param])
+                    roles.append(role)
 
     # Initialize lists of indices to access subsets of nonlinear parameters 
     Psubset = np.zeros(Pmodel.Nnonlin,dtype=int)
@@ -608,9 +613,15 @@ def dipolarmodel(t, r=None, Pmodel=None, Bmodel=bg_hom3d, experiment=None, param
         DipolarSignal.addlinear('scale',lb=0,par0=1,description='Overall echo amplitude/scale')
 
     # Import all parameter information from the subset models
-    for name,param in zip(DipolarSignal._order(),parameters):
+    for name,param,role in zip(DipolarSignal._order(),parameters,roles):
         # Setting linear checks that the parameters correspond
         getattr(DipolarSignal,name).set(**_importparameter(param), linear=param.linear)
+        # Parameters of the distance distribution or of the experiment and background: by default,
+        # multistart samples only those of the distance distribution, where the multiple minima come from
+        getattr(DipolarSignal,name)._dipolar_role = role
+        # Positions on the distance axis (e.g. a mean distance): multistart samples them within the range of r
+        if getattr(param,'_distance_position',False):
+            getattr(DipolarSignal,name)._distance_position = True
 
     DipolarSignal.description = 'Dipolar signal model'
     # Set prior knowledge on the parameters if experiment is specified

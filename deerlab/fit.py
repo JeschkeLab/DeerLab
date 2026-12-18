@@ -1,11 +1,12 @@
 import numpy as np
 from deerlab.solvers import snlls
 from deerlab.fitresult import FitResult
-from deerlab.utils import formatted_table, parse_multidatasets
+from deerlab.utils import formatted_table, parse_multidatasets, multistarts
 from deerlab.bootstrap_analysis import bootstrap_analysis
 from deerlab.blasthreads import limit_blas_threads
 from deerlab.classes import UQResult
 from sys import stdout
+import warnings
 
 from deerlab.model import Model
 from copy import copy
@@ -238,7 +239,7 @@ def _insert_snlls_optionals_docstrings():
     text = snlls.__doc__
     text = text.split('\n\n')
     # Exclude arguments already set by the outer function
-    exclude = ['lb','ub','lbl','ubl','subsets','lin_frozen','nonlin_frozen','regparam','reg','regparamrange', 'extrapenalty']
+    exclude = ['lb','ub','lbl','ubl','subsets','lin_frozen','nonlin_frozen','regparam','reg','regparamrange', 'extrapenalty', 'multistart', 'cores', 'seed']
     paragraphs = [s for s in text if not any(e in s for e in exclude)]
     # Concatenate the arguments
     snlls_keyargs_docs = ''
@@ -253,10 +254,114 @@ def _insert_snlls_optionals_docstrings():
     return decorator
 
 #==============================================================================================
+def _nonlinear_names(model):
+# ===========================================================================================
+    "Names of the elements of the non-linear parameter vector (``name[i]`` for the elements of a vector parameter)."
+    layout = model._layout()
+    names = [None]*model.Nnonlin
+    for name in model._order():
+        if not model._params[name].linear:
+            positions = range(model.Nnonlin)[layout[name]]
+            for i,position in enumerate(positions):
+                names[position] = name if len(positions)==1 else f'{name}[{i}]'
+    return names
+# ===========================================================================================
+
+def _multistart_starts(model,constants,multistart,par0,lb,ub,frozen,seed):
+    """
+    (Private function)
+
+    Start points of a multistart fit, one row per start, the first row being ``par0``, or ``None``
+    for a single start. ``multistart`` is a number of starts, or a dictionary with either ``starts``
+    and ``parameters`` (Latin hypercube sample of the named parameters) or ``grids`` (full grid of
+    the given values of the named parameters). Unselected parameters stay at ``par0``.
+
+    Positions on the distance axis (e.g. a mean distance) are sampled only within the range of the
+    distance axis r: a distribution feature outside r adds nothing to the signal, and a fit started
+    there can stall. The bounds of the fit are not changed.
+    """
+    if multistart is None:
+        return None
+    if isinstance(multistart,dict):
+        unknown = set(multistart) - {'starts','parameters','grids'}
+        if unknown:
+            raise KeyError(f"Unknown multistart option(s) {sorted(unknown)}. Use 'starts' and 'parameters', or 'grids'.")
+        grids = multistart.get('grids')
+        if grids is not None and ('starts' in multistart or 'parameters' in multistart):
+            raise ValueError("Multistart 'grids' cannot be combined with 'starts' or 'parameters'.")
+        nstarts = multistart.get('starts',1)
+        parameters = list(grids.keys()) if grids is not None else multistart.get('parameters','all')
+    elif np.ndim(multistart)==0:
+        nstarts, parameters, grids = multistart, 'all', None
+    else:
+        raise TypeError("multistart must be a number of starts or a dictionary.")
+    if grids is None and nstarts<=1:
+        return None
+
+    # Non-linear parameters to vary and their positions in the non-linear parameter vector
+    layout = model._layout()
+    nonlinear = [name for name in model._order() if not model._params[name].linear]
+    if isinstance(parameters,str) and parameters=='all':
+        names, explicit = [name for name in nonlinear if not np.any(model._params[name].frozen)], False
+        # Dipolar models: only the parameters of the distance distribution. Random start values of the
+        # experiment and background parameters (reftime, mod, conc, ...) lead to unphysical minima.
+        roles = [getattr(model._params[name],'_dipolar_role',None) for name in names]
+        if any(role is not None for role in roles):
+            names = [name for name,role in zip(names,roles) if role=='distribution']
+            if len(names)==0:
+                raise ValueError("The distance distribution of this model has no free non-linear parameters to vary. "
+                                 "Name the parameters to vary in multistart, e.g. multistart={'starts':10,'parameters':['mod']}.")
+    else:
+        names, explicit = ([parameters] if isinstance(parameters,str) else list(parameters)), True
+        for name in names:
+            if name not in model._params:
+                raise KeyError(f"The model has no parameter '{name}'.")
+            if model._params[name].linear:
+                raise ValueError(f"The linear parameter '{name}' cannot be selected for multistart: linear parameters are solved exactly for each start.")
+            if np.any(model._params[name].frozen):
+                raise ValueError(f"The frozen parameter '{name}' cannot be selected for multistart.")
+
+    # Sampling range: the bounds, narrowed to the range of the distance axis for distance positions
+    lb_sample, ub_sample = np.array(lb,dtype=float), np.array(ub,dtype=float)
+    r = getattr(model,'r',None)
+    for (constant_name,_),constant in zip(model._constants,constants):
+        if constant_name=='r':
+            r = constant
+    if r is not None and np.size(r)>1:
+        for name in nonlinear:
+            if getattr(model._params[name],'_distance_position',False):
+                position = layout[name]
+                lower = np.maximum(lb_sample[position],np.min(r))
+                upper = np.minimum(ub_sample[position],np.max(r))
+                if np.all(lower<upper):
+                    lb_sample[position], ub_sample[position] = lower, upper
+
+    par0 = np.array(par0,dtype=float)
+    if grids is not None:
+        select, values = [], []
+        for name in names:
+            if model._params[name].size>1:
+                raise ValueError(f"A multistart grid cannot be given for the vector parameter '{name}'.")
+            grid = np.atleast_1d(np.asarray(grids[name],dtype=float))
+            if np.any(grid<lb[layout[name].start]) or np.any(grid>ub[layout[name].start]):
+                raise ValueError(f"The multistart grid of '{name}' is outside of its bounds.")
+            select.append(layout[name].start)
+            values.append(grid)
+        return multistarts(None,par0,lb_sample,ub_sample,select=select,grids=values)
+
+    select = np.concatenate([np.arange(layout[name].start,layout[name].stop) for name in names]).astype(int) if names else np.array([],dtype=int)
+    finite = np.isfinite(lb_sample[select]) & np.isfinite(ub_sample[select])
+    if explicit and not np.all(finite):
+        unbounded = [name for name in names if not np.all(np.isfinite(lb_sample[layout[name]]) & np.isfinite(ub_sample[layout[name]]))]
+        raise ValueError(f"The multistart parameter(s) {unbounded} have an infinite bound. Set finite bounds or give a grid.")
+    return multistarts(int(nstarts),par0,lb_sample,ub_sample,select=select[finite],seed=seed)
+#==============================================================================================
+
+#==============================================================================================
 @limit_blas_threads
 @_insert_snlls_optionals_docstrings()
 def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=None, mask=None, weights=None,
-                regparam='aic',reg='auto',regparamrange=None, bootcores=1,**kwargs):
+                regparam='aic',reg='auto',regparamrange=None, multistart=1, cores=1, seed=None, bootcores=None, **kwargs):
     r"""
     Fit the model(s) to the dataset(s)
 
@@ -290,9 +395,38 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
         Bootstrap samples for uncertainty quantification. If ``bootstrap>0``, the uncertainty quantification will be 
         performed via the boostrapping method with based on the number of samples specified as the argument.
     
+    multistart : int scalar or dict, optional
+        Multi-start search for the global minimum. The fit is run from several start points of the non-linear
+        parameters, and the best fit is returned. The first start point is always ``par0``, so a multistart fit is
+        never worse than a single fit. Linear parameters are not sampled: they are solved exactly for each start.
+
+        * an integer ``n`` - ``n`` start points, the others drawn as a Latin hypercube sample of all unfrozen
+          non-linear parameters with finite bounds. For dipolar models (see ``dipolarmodel``), only the parameters of
+          the distance distribution are varied: random start values of experiment and background parameters, such as
+          ``reftime``, ``mod`` or ``conc``, mostly lead to unphysical minima and slow fits.
+        * ``{'starts': n, 'parameters': names}`` - as above, varying only the named parameter(s) (a name, a list of
+          names, or ``'all'``, the default as above). The other parameters stay at their start values.
+        * ``{'grids': {name: values, ...}}`` - the start points are ``par0`` plus the full grid of the given values.
+
+        Parameters that place a distance distribution on the distance axis (e.g. ``mean``, ``center``, ``location``)
+        are sampled only within the range of the distance axis ``r``. The runs after the first stop after 20 times the
+        function evaluations of the first (at least 200). A run that fails with an error is skipped with a
+        warning. With penalties, all starts are run at the first penalty weight, and the other weights start from the
+        start point of the best run. Cannot be combined with ``bootstrap``. The results of all runs are returned in
+        ``multistart``. The default is ``1`` (a single start).
+
+    cores : scalar, optional
+        Number of CPU cores/processes for running the multistart fits or the bootstrap samples in parallel. If
+        ``cores=1`` no parallel computing is used. If ``cores=-1`` all available CPUs are used. The default is one
+        core (no parallelization).
+
+    seed : int scalar, optional
+        Seed of the random numbers: the multistart start points and the bootstrap samples. By default, the
+        multistart start points use a fixed seed, and the bootstrap samples use NumPy's global random generator
+        (``np.random.seed``).
+
     bootcores : scalar, optional
-        Number of CPU cores/processes for parallelization of the bootstrap uncertainty quantification. If ``cores=1`` no parallel 
-        computing is used. If ``cores=-1`` all available CPUs are used. The default is one core (no parallelization).
+        Deprecated: use ``cores``.
 
     reg : boolean or string, optional
         Determines the use of regularization on the solution of the linear problem.
@@ -384,6 +518,12 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
         Estimated or user-given noise standard deviations of the individual datasets.
     """
 
+    if bootcores is not None:
+        warnings.warn("The 'bootcores' argument is deprecated. Use 'cores' instead.", FutureWarning, stacklevel=3)
+        if cores!=1 and cores!=bootcores:
+            raise ValueError("Give 'cores' only: 'bootcores' is deprecated and has a different value.")
+        cores = bootcores
+
     if not isinstance(model_,Model):
         raise TypeError('The input model must be a valid deerlab.Model object.')
     else:
@@ -471,15 +611,32 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
     if isinstance(reg,str) and reg=='auto' and not nonparametric and not requested:
         reg = False
 
+    # Multistart start points (None for a single start)
+    starts = _multistart_starts(model,constants,multistart,par0,lb,ub,frozen,seed)
+    if starts is not None and bootstrap>0:
+        raise ValueError('Multistart cannot be combined with bootstrap: each bootstrap sample would rerun every start. '
+                         'Run the multistart fit first, then bootstrap from its result, e.g. fit(model, y, par0=result.multistart.nonlin[result.multistart.best], bootstrap=...).')
+
     # Prepare the separable non-linear least-squares solver
     Amodel_fcn = lambda param: model._fcn(constants,param)
     # Start values of the non-linear parameters (replaced by the fitted values for the bootstrap samples)
     par0_fit = par0
+    multistart_results = None
     def fitfcn(y,penweights):
+        nonlocal par0_fit, starts, multistart_results
         result = snlls(y, Amodel_fcn, par0_fit, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights,
                                                 subsets=ysubsets, lin_frozen=linfrozen, nonlin_frozen=nonlinfrozen,
                                                 regparam=regparam, reg=reg, regparamrange=regparamrange, noiselvl=noiselvl,
-                                                extrapenalty=extrapenalties(penweights), modeluq=True, **kwargs)
+                                                extrapenalty=extrapenalties(penweights), modeluq=True,
+                                                multistart=starts if starts is not None else 1, cores=cores, **kwargs)
+        if starts is not None:
+            # Only the first fit runs all starts. The later ones (other penalty weights) run a single start from
+            # the start point of the best run: a cold fit from the same point for every weight, so that the
+            # selection criterion of the penalty weight is not shifted by warm starts.
+            multistart_results = result.multistart
+            multistart_results['names'] = _nonlinear_names(model)
+            par0_fit = multistart_results['par0'][multistart_results['best']]
+            starts = None
         # Keep the penalty weights this fit was run with
         result._penweights = penweights
         return result
@@ -507,7 +664,7 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
         else:
             bootstrap_verbose = False
             
-        param_uq = bootstrap_analysis(bootstrap_fcn,ysplit,fitresults.model,samples=bootstrap-1,noiselvl=noiselvl,cores=bootcores, verbose=bootstrap_verbose)
+        param_uq = bootstrap_analysis(bootstrap_fcn,ysplit,fitresults.model,samples=bootstrap-1,noiselvl=noiselvl,cores=cores,seed=seed, verbose=bootstrap_verbose)
         # Include information on the boundaries for better uncertainty estimates
         paramlb = model._vector('lb')
         paramub = model._vector('ub')
@@ -563,6 +720,9 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
 
     # Generate FitResult object from all the dictionaries
     fitresult = FitResult({**FitResult_param_,**FitResult_paramuq_, **FitResult_dict,'penweights':penweights,'noiselvl':noiselvl,'paramlist':_paramlist, '_param_idx':param_idx}) 
+    # Results of all multistart runs (with penalties, those of the fit at the first penalty weight)
+    if multistart_results is not None:
+        fitresult['multistart'] = multistart_results
 
     # Add background if it is part of the model
     if hasattr(model,'Bmodel'):

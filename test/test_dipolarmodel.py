@@ -6,7 +6,8 @@ from deerlab.fit import fit
 from deerlab.dipolarmodel import ExperimentInfo,dipolarpenalty, dipolarmodel, ex_4pdeer, ex_3pdeer,ex_fwd5pdeer, ex_rev5pdeer, ex_sifter, ex_ridme, ex_dqc
 from deerlab import dd_gauss,dd_gauss2,dd_gauss3,bg_hom3d,bg_exp,UQResult,whitegaussnoise
 from deerlab.utils import assert_docstring
-from pytest import fixture, raises 
+from pytest import fixture, raises
+from copy import deepcopy
 
 # ======================================================================
 def test_type(): 
@@ -918,4 +919,36 @@ def test_link_records_linked_names_dipolar():
     Vmodel = link(dipolarmodel(tdeer,r,dd_gauss,bg_hom3d,experiment=experiment), lam=['lam1','lam2'])
     assert Vmodel.lam.linked == ('lam1','lam2')
     assert Vmodel.Bmodel.lam.linked == ('lam1','lam2')
+# ======================================================================
+
+
+
+def test_distance_positions_bounds_kept():
+# ======================================================================
+    "Check that dipolarmodel keeps the bounds of distance positions and marks them for multistart"
+    Vmodel = dipolarmodel(t, np.linspace(1.5, 6, 80), Pmodel=dd_gauss2)
+    for name in ['mean1', 'mean2']:
+        assert getattr(Vmodel, name).lb == dd_gauss2.mean1.lb and getattr(Vmodel, name).ub == dd_gauss2.mean1.ub
+        assert getattr(Vmodel, name)._distance_position
+    assert not getattr(Vmodel.std1, '_distance_position', False)
+# ======================================================================
+
+
+def test_multistart_distance_positions_sampled_within_r():
+# ======================================================================
+    "Check that multistart draws the start points of distance positions within the distance range only"
+    r_ = np.linspace(2, 5, 80)
+    experiment = ex_4pdeer(0.3, 4.0, pathways=[1])
+    Vmodel = dipolarmodel(t, r_, Pmodel=dd_gauss2, experiment=experiment)
+    V = Vmodel(mod=0.35, reftime=0.3, conc=50, mean1=3, std1=0.2, mean2=4, std2=0.3, amp1=0.5, amp2=0.5) + whitegaussnoise(t, 0.01, seed=1)
+    result = fit(Vmodel, V, multistart=5)
+    layout = Vmodel._layout()
+    starts = result.multistart['par0']
+    for name in ['mean1', 'mean2']:
+        sampled = starts[1:, layout[name].start]
+        assert np.all((sampled >= 2) & (sampled <= 5))
+        assert np.ptp(sampled) > 1
+    # Widths are sampled within their own bounds
+    std = starts[1:, layout['std1'].start]
+    assert np.all((std >= dd_gauss2.std1.lb) & (std <= dd_gauss2.std1.ub))
 # ======================================================================

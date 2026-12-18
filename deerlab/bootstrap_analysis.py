@@ -9,7 +9,7 @@ from deerlab.utils import isnumeric, _ProgressParallel
 from deerlab.noiselevel import noiselevel
 
 @limit_blas_threads
-def bootstrap_analysis(fcn,Vexp,Vfit, samples=1000, noiselvl=None, resampling='gaussian', verbose = False, cores=1, memorylimit=8):
+def bootstrap_analysis(fcn,Vexp,Vfit, samples=1000, noiselvl=None, resampling='gaussian', verbose = False, cores=1, memorylimit=8, seed=None):
     r""" 
     Bootstrap analysis for uncertainty quantification
 
@@ -63,6 +63,10 @@ def bootstrap_analysis(fcn,Vexp,Vfit, samples=1000, noiselvl=None, resampling='g
         Memory limit to be allocated for the full boostrap analysis. If the requested analysis exceeds this limit, the 
         execution will be stopped. The default is 12GB.  
 
+    seed : int scalar, optional
+        Seed of the random numbers of the bootstrap samples. By default, NumPy's global random generator is used,
+        so that seeding it (``np.random.seed``) also makes the samples reproducible.
+
     Returns
     -------
     bootuq : :ref:`UQResult` or list of :ref:`UQResult`
@@ -109,6 +113,9 @@ def bootstrap_analysis(fcn,Vexp,Vfit, samples=1000, noiselvl=None, resampling='g
         noiselvl = [noiselevel(Vexp[i]) for i in range(nSignals)]
     noiselvl = np.atleast_1d(noiselvl)
 
+    # Random number generator of the bootstrap samples
+    rng = np.random if seed is None else np.random.default_rng(seed)
+
     # Prepare bootstrap sampler (reduced I/O-stream when parallelized) 
     def sample():
         Vsample = [0]*nSignals
@@ -116,10 +123,10 @@ def bootstrap_analysis(fcn,Vexp,Vfit, samples=1000, noiselvl=None, resampling='g
             #Determine requested re-sampling method
             if resampling == 'gaussian':
                 # Resample from a Gaussian distribution with variance estimated from the residuals
-                Vsample[i] = Vfit[i] + np.random.normal(0, noiselvl[i], len(Vfit[i]))
+                Vsample[i] = Vfit[i] + rng.normal(0, noiselvl[i], len(Vfit[i]))
             elif resampling == 'residual':
                 # Resample from the residual directly
-                Vsample[i] =  Vfit[i] + residuals[i][np.random.permutation(len(Vfit[i]))]
+                Vsample[i] =  Vfit[i] + residuals[i][rng.permutation(len(Vfit[i]))]
             else:
                 raise KeyError("Resampling method not found. Must be either 'gaussian' or 'residual'.")
         return Vsample       

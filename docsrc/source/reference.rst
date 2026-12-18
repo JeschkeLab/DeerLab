@@ -17,6 +17,7 @@ Reference Index
     Parameter
     Penalty
     FitResult
+    MultiStartResult
     UQResult
     ExperimentInfo
 
