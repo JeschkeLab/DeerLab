@@ -227,8 +227,8 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
 
     # Check if the nonlinear and linear problems are constrained
     linearConstrained = (not np.all(np.isinf(lb))) or (not np.all(np.isinf(ub)))
-    # Check for non-negativity constraints on the linear solution
-    nonNegativeOnly = (np.all(lb == 0)) and (np.all(np.isinf(ub)))
+    # Check for lower bounds only on the linear solution (e.g. non-negativity)
+    lowerBoundedOnly = (np.all(np.isfinite(lb))) and (np.all(np.isinf(ub)))
 
     # Use an arbitrary axis
     axis = np.arange(Nlin)
@@ -247,22 +247,28 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
         linSolver = _solve
         parseResult = lambda result: result
 
-    elif linearConstrained and not nonNegativeOnly:
+    elif linearConstrained and not lowerBoundedOnly:
         # Constrained linear LSQ
         linSolver = lambda AtA, Aty: lsq_linear(AtA, Aty, bounds=(lb, ub), method='bvls')
         parseResult = lambda result: result.x
 
-    elif linearConstrained and nonNegativeOnly:
-        # Non-negative linear LSQ
+    elif linearConstrained and lowerBoundedOnly:
+        # Non-negative or lower-bounded linear LSQ
         if Nlin <= 2:
             # One or two parameters (e.g. scale and amplitudes of parametric models): exact solution
-            linSolver = _smallnnls
+            nnls = _smallnnls
         elif nnlsSolver == 'fnnls':
-            linSolver = lambda AtA, Aty: fnnls(AtA, Aty, tol=tol, maxiter=maxiter)
+            nnls = lambda AtA, Aty: fnnls(AtA, Aty, tol=tol, maxiter=maxiter)
         elif nnlsSolver == 'cvx':
-            linSolver = lambda AtA, Aty: cvxnnls(AtA, Aty, tol=tol, maxiter=maxiter)
+            nnls = lambda AtA, Aty: cvxnnls(AtA, Aty, tol=tol, maxiter=maxiter)
         elif nnlsSolver == 'qp':
-            linSolver = lambda AtA, Aty: qpnnls(AtA, Aty)
+            nnls = lambda AtA, Aty: qpnnls(AtA, Aty)
+        if np.all(lb == 0):
+            linSolver = nnls
+        else:
+            # Lower bounds lb (e.g. the amplitude floor of fit): with x = lb + z, the problem is
+            # non-negative in z, with the normal equations AtA z = Aty - AtA lb
+            linSolver = lambda AtA, Aty: lb + nnls(AtA, Aty - AtA@lb)
         parseResult = lambda result: result
     
     # Ensure correct formatting and shield against float-point errors

@@ -483,3 +483,23 @@ def test_small_nnls_all_solvers(solver):
     assert np.allclose(fit.nonlin, [3,4.5], atol=0.05)
     assert np.allclose(fit.lin, [0.6,0.4], atol=0.05)
 # ======================================================================
+
+# ======================================================================
+@pytest.mark.parametrize('nlin', [2, 4])
+@pytest.mark.parametrize('solver', ['cvx', 'qp', 'fnnls'])
+def test_lower_bounded_linear_solve(solver, nlin):
+    "Check that linear parameters with non-zero lower bounds are solved as shifted NNLS, as by BVLS"
+    from deerlab.solvers import _prepare_linear_lsq
+    from scipy.optimize import lsq_linear
+    rng = np.random.default_rng(seed=1)
+    A = rng.normal(size=(30, nlin))
+    b = A@rng.normal(size=nlin) + 0.1*rng.normal(size=30)
+    lb = np.full(nlin, 0.2)
+    ub = np.full(nlin, np.inf)
+    _, _, linSolver, parseResult, validateResult, _ = _prepare_linear_lsq(A, lb, ub, False, None, 1e-15, 5000, solver)
+    x = validateResult(parseResult(linSolver(A.T@A, A.T@b)))
+    xref = lsq_linear(A, b, bounds=(lb, ub), method='bvls').x
+    assert np.all(x >= lb)
+    assert np.any(np.isclose(xref, lb))
+    assert np.allclose(x, xref, atol=1e-6)
+# ======================================================================
