@@ -1,6 +1,7 @@
 from deerlab.dipolarkernel import dipolarkernel
 from deerlab.utils import ovl
 import numpy as np
+import warnings
 from copy import deepcopy
 from deerlab.model import Model, link, relate
 from deerlab.fit import fit
@@ -995,6 +996,17 @@ def test_amplitude_floor_warning():
     y = np.exp(-0.5*x) - 0.05*x/10 + whitegaussnoise(x, 0.01, seed=1)
     with pytest.warns(UserWarning, match='amp2'):
         fit(model, y)
+# ======================================================================
+
+# ======================================================================
+def test_amplitude_floor_inverted_data():
+    "Check that data without a positive scale get no amplitude floor and no warning about it"
+    t, r, experiment, _, V = _bimodal_long_trace()
+    Vmodel = dipolarmodel(t, r, Pmodel=dd_gauss2, experiment=experiment)
+    with warnings.catch_warnings():
+        warnings.filterwarnings('error', message='The amplitude')
+        result = fit(Vmodel, -V)
+    assert result.amp1 >= 0 and result.amp2 >= 0
 # ======================================================================
 
 # ======================================================================

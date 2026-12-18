@@ -536,9 +536,11 @@ def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None
     floored = np.zeros(model.Nlin,dtype=bool)
     if reg is False and not nonparametric:
         floored = (lbl==0) & np.isinf(ubl) & ~frozenl.astype(bool)
-        if np.sum(floored)>=2:
+        floor = _amplitude_floor(Amodel_fcn,par0,nonlinfrozen,y,mask,floored) if np.sum(floored)>=2 else 0
+        # No floor if the data have no positive scale (e.g. inverted data)
+        if floor>0:
             lbl = lbl.astype(float)
-            lbl[floored] = _amplitude_floor(Amodel_fcn,par0,nonlinfrozen,y,mask,floored)
+            lbl[floored] = floor
         else:
             floored[:] = False
 
