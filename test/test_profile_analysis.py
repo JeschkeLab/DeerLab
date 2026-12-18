@@ -105,6 +105,36 @@ def test_ncores(model, mock_data):
 # ======================================================================
 
 # ======================================================================
+def test_model_unchanged(model, mock_data):
+    "Check that the profiling leaves the model unchanged"
+    par0 = model.mean.par0
+    profile_analysis(model,mock_data,samples=3,noiselvl=noiselvl)
+    assert not model.mean.frozen and not model.std.frozen and model.mean.par0==par0
+# ======================================================================
+
+# ======================================================================
+def test_cores_independent(model, mock_data):
+    "Check that the profiles do not depend on the number of cores"
+    profuq1 = profile_analysis(model,mock_data,samples=5,noiselvl=noiselvl,parameters='mean')
+    profuq2 = profile_analysis(model,mock_data,samples=5,noiselvl=noiselvl,parameters='mean',cores=2)
+    assert np.allclose(profuq1['mean'].profile['y'],profuq2['mean'].profile['y'],rtol=1e-8)
+# ======================================================================
+
+# ======================================================================
+def test_profile_matches_fits(model, mock_data):
+    "Check that the profile values are the costs of fits with the profiled parameter frozen at the grid values"
+    from deerlab import fit
+    grid = np.linspace(2.98,3.02,4)
+    profuq = profile_analysis(model,mock_data,parameters='mean',grids={'mean':grid},noiselvl=noiselvl)
+    costs = []
+    for value in grid:
+        model_ = deepcopy(model)
+        model_.mean.freeze(value)
+        costs.append(fit(model_,mock_data).cost)
+    assert np.allclose(profuq['mean'].profile['y'],costs,rtol=1e-6)
+# ======================================================================
+
+# ======================================================================
 def test_docstring():
     "Check that the docstring includes all variables and keywords."
     assert_docstring(profile_analysis)

@@ -30,14 +30,19 @@ First, it is important to ensure that ``pip`` is up-to-date. From a terminal (pr
 
 		python -m pip install --upgrade pip
 
-Next, install DeerLab and all its dependencies via::
+Next, install DeerLab, its dependencies and all optional solvers via::
+
+		python -m pip install "deerlab[all-solvers]"
+
+This is the recommended installation. If it fails, for example because one of the optional solvers is not available for your Python version or operating system, install DeerLab without them::
 
 		python -m pip install deerlab
+
+DeerLab then works fully, with the solver that comes with SciPy (see :ref:`optional_solvers`).
 
 DeerLab installs the following packages:
 
 * `matplotlib <https://matplotlib.org/>`_ - A comprehensive library for creating data visualizations with Python
-* `cvxopt <https://cvxopt.org/index.html>`_ - Free software package for convex optimization
 * `numpy <https://numpy.org/>`_ -   The fundamental package for scientific computing with Python 
 * `scipy <https://scipy.org/>`_ - Fundamental library for scientific computing
 * `joblib <https://joblib.readthedocs.io/en/latest/>`_ - Lightweight pipelining and parallelization library
@@ -45,8 +50,29 @@ DeerLab installs the following packages:
 * `dill <https://github.com/uqfoundation/dill>`_ - An extension of Python's pickle module for serializing and de-serializing Python objects
 * `numexpr <https://github.com/pydata/numexpr>`_ - A fast numerical expression evaluator for NumPy
 * `h5py <https://www.h5py.org/>`_ - A Python interface to the HDF5 binary data format
-* `quadprog <https://pypi.org/project/quadprog/>`_ - A quadratic programming solver
 * `threadpoolctl <https://github.com/joblib/threadpoolctl>`_ - Control of the thread pools of BLAS libraries
+
+.. _optional_solvers:
+
+Optional solvers
+*****************
+
+Most fits in DeerLab solve many non-negative least-squares problems, for example to find the distance distribution. SciPy, which DeerLab always installs, provides an exact solver for them, used by default. Other solver packages are optional. They can make fits faster on some computers, and they let you check a result with a different solver. Each one is installed with a group (a pip "extra"):
+
+==================  =====================================================  ==================================
+Group               Installs                                               Solver (``nnlsSolver=``)
+==================  =====================================================  ==================================
+``all-solvers``     all of the packages below (recommended)                —
+``daqp``            `daqp <https://github.com/darnstrom/daqp>`_             ``'daqp'``, the fastest solver
+``qp``              `quadprog <https://pypi.org/project/quadprog/>`_        ``'qp'``
+``cvxopt``          `cvxopt <https://cvxopt.org/index.html>`_               ``'cvx'``, the previous default
+==================  =====================================================  ==================================
+
+Install a single group the same way as ``all-solvers``, for example::
+
+		python -m pip install "deerlab[daqp]"
+
+The quotes stop some terminals (e.g. zsh on macOS) from interpreting the square brackets. A solver is chosen with the ``nnlsSolver`` argument of :ref:`fit` or :ref:`snlls`, for example ``dl.fit(model, Vexp, nnlsSolver='daqp')``. Selecting a solver whose package is not installed raises an error that says which package to install. How to choose a solver is explained in the :ref:`fitting guide <fitting_guide_solvers>`.
 
 Importing DeerLab
 ------------------
@@ -88,13 +114,13 @@ To update to the latest version, go to the local directory where DeerLab has bee
 		
 		git pull origin main 
 
-Now, from the top-level directory of the repository (where the ``pyproject.toml`` file is located), install DeerLab with ``pip``::
+Now, from the top-level directory of the repository (where the ``pyproject.toml`` file is located), install DeerLab and the optional solvers with ``pip``::
 
-		python -m pip install .
+		python -m pip install ".[all-solvers]"
 
 In order to install DeerLab but be able to edit the code or update frequently without having to re-install the package, install it in editable mode instead::
 
-		python -m pip install -e .
+		python -m pip install -e ".[all-solvers]"
 
 Any changes made to the source code will then take immediate effect.
 
@@ -108,7 +134,7 @@ To also install the tools needed to run the test suite (``pytest``) or to build 
 Linking against BLAS libraries
 *******************************
 
-The installed numerical computing packages (numpy, scipy, cvxopt) are automatically linked against different BLAS libraries depending on the OS:
+The installed numerical computing packages (numpy, scipy and, if installed, cvxopt) are automatically linked against different BLAS libraries depending on the OS:
 
 * Linux and Windows: OpenBLAS
 * Mac: BLAS/LAPACK from the Accelerate framework

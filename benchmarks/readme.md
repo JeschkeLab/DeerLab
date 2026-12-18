@@ -9,6 +9,7 @@ This is implemented using [`pytest-benchmark`](https://pytest-benchmark.readthed
 | Group | Benchmark | File |
 |---|---|---|
 | `fit` | Single pathway 4pDEER | `bench_fitting.py` |
+| `fit` | Single pathway 4pDEER, with the `qp`, `cvx` and `daqp` NNLS solvers | `bench_fitting.py` |
 | `fit` | 4pDEER with three pathways (1, 2, 3) | `bench_fitting.py` |
 | `fit` | Single pathway 4pDEER, complex-valued data with receiver phase | `bench_fitting.py` |
 | `fit` | Single pathway 4pDEER, long trace | `bench_fitting.py` |
@@ -21,6 +22,7 @@ This is implemented using [`pytest-benchmark`](https://pytest-benchmark.readthed
 | `bootstrap` | Bootstrapped 4pDEER (1 core) | `bench_bootstrap.py` |
 | `bootstrap` | Bootstrapped 4pDEER (4 cores) | `bench_bootstrap.py` |
 | `bootstrap` | Profile-likelihood analysis of 4pDEER (10 grid points per non-linear parameter) | `bench_bootstrap.py` |
+| `nnls` | NNLS solvers (`scipy`, `daqp`, `cvx`, `qp`) on the 10 problems of a regularization-parameter search, n = 150 and 400 | `bench_nnls.py` |
 
 Planned: multivariate (three-spin) 4pDEER.
 
@@ -29,7 +31,8 @@ Design choices:
 - **Simulated data with a fixed noise seed** (see `conftest.py`), so every run and every branch analyzes identical data.
 - **Each benchmark times a complete analysis** as a user would write it: building the experiment and model, then fitting.
 - **Cold caches.** DeerLab memoizes dipolar kernels. The caches are cleared before every round, so each round costs the same as a fresh script.
-- **Results are checked.** After timing, each benchmark asserts that the fitted distribution still overlaps the ground truth. A change that makes a fit faster by breaking it fails the benchmark instead of looking like a speed-up.
+- **Results are checked.** After timing, each benchmark asserts that the fitted distribution still overlaps the ground truth (the `nnls` benchmarks: that the solution matches quadprog's exact one).
+- **Optional solvers are skipped** when they are not installed, or when the DeerLab revision being benchmarked does not have them, so that `compare.py` still runs against older revisions. A change that makes a fit faster by breaking it fails the benchmark instead of looking like a speed-up.
 
 The full suite takes about 2 minutes.
 

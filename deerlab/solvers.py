@@ -3,13 +3,14 @@
 # External dependencies
 import numpy as np
 import scipy.linalg
-from scipy.optimize import least_squares, lsq_linear
+from scipy.optimize import least_squares, lsq_linear, nnls
 # DeerLab dependencies
 import deerlab as dl
 from deerlab.classes import UQResult
 from deerlab.fitresult import FitResult
 from deerlab.blasthreads import limit_blas_threads
 from deerlab.utils import multistarts, _hccm_factor, parse_multidatasets, goodness_of_fit, Jacobian
+from deerlab.selregparam import _influence_quantities
 import time
 
 # Optional NNLS solver packages. cvxopt bundles its own BLAS library (e.g. OpenBLAS on Windows):
@@ -23,6 +24,10 @@ try:
     from quadprog import solve_qp
 except ImportError:
     solve_qp = None
+try:
+    import daqp
+except ImportError:
+    daqp = None
 
 
 def timestamp():
@@ -205,6 +210,13 @@ def _smallnnls(AtA, Atb):
     return min(candidates, key=objective)
 # ===========================================================================================
 
+# Names of the NNLS solvers (nnlsSolver)
+_NNLS_SOLVERS = ('daqp','scipy','cvx','qp','fnnls')
+
+def _check_nnls_solver(nnlsSolver):
+    if nnlsSolver not in _NNLS_SOLVERS:
+        raise ValueError(f"Unknown nnlsSolver '{nnlsSolver}'. Use 'daqp', 'scipy', 'cvx', 'qp' or 'fnnls'.")
+
 # ===========================================================================================
 def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
     """
@@ -254,6 +266,7 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
 
     elif linearConstrained and lowerBoundedOnly:
         # Non-negative or lower-bounded linear LSQ
+        _check_nnls_solver(nnlsSolver)
         if Nlin <= 2:
             # One or two parameters (e.g. scale and amplitudes of parametric models): exact solution
             nnls = _smallnnls
@@ -263,6 +276,10 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
             nnls = lambda AtA, Aty: cvxnnls(AtA, Aty, tol=tol, maxiter=maxiter)
         elif nnlsSolver == 'qp':
             nnls = lambda AtA, Aty: qpnnls(AtA, Aty)
+        elif nnlsSolver == 'daqp':
+            nnls = lambda AtA, Aty: daqpnnls(AtA, Aty)
+        elif nnlsSolver == 'scipy':
+            nnls = lambda AtA, Aty: scipynnls(AtA, Aty)
         if np.all(lb == 0):
             linSolver = nnls
         else:
@@ -373,10 +390,10 @@ def _insertfrozen(parfit,parfrozen,frozen):
 
 
 @limit_blas_threads
-def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver='cvx', reg='auto', weights=None, verbose=0,
+def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver='scipy', reg='auto', weights=None, verbose=0,
           regparam='aic', regparamrange=None, multistart=1, regop=None, alphareopt=1e-3, extrapenalty=None, subsets=None,
           ftol=1e-8, xtol=1e-8, max_nfev=1e8, lin_tol=1e-15, lin_maxiter=1e4, noiselvl=None, lin_frozen=None, mask=None,
-          nonlin_frozen=None, uq=True, modeluq=False):
+          nonlin_frozen=None, uq=True, modeluq=False, jacobian='2-point'):
     r""" Separable non-linear least squares (SNLLS) solver
 
     Fits a linear set of parameters `\theta_\mathrm{lin}` and non-linear parameters `\theta_\mathrm{nonlin}`
@@ -468,11 +485,13 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     nnlsSolver : string, optional
         Solver used to solve a non-negative least-squares problem (if applicable):
 
-        * ``'qp'`` - Optimization of the NNLS problem using the ``quadprog`` package. Only Python <= 3.10.
-        * ``'cvx'`` - Optimization of the NNLS problem using the ``cvxopt`` package.
-        * ``'fnnls'`` - Optimization using the fast NNLS algorithm.
+        * ``'scipy'`` - Lawson–Hanson solver of ``scipy.optimize.nnls`` (see :func:`scipynnls`).
+        * ``'daqp'`` - Dual active-set solver of the optional ``daqp`` package (see :func:`daqpnnls`).
+        * ``'qp'`` - Goldfarb–Idnani dual solver of the ``quadprog`` package.
+        * ``'cvx'`` - Interior-point solver of the ``cvxopt`` package (see :func:`cvxnnls`).
+        * ``'fnnls'`` - Fast NNLS algorithm (see :func:`fnnls`).
         
-        The default is ``'cvx'``.
+        The default is ``'scipy'``.
 
     noiselvl : array_like, optional
         Noise standard deviation of the input signal(s), if not specified it is estimated automatically. 
@@ -520,6 +539,14 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
 
     modeluq : boolean, optional
         Enable/disable the propagation of the parameter uncertainties to the model's response (can be computationally costly). Disabled by default
+
+    jacobian : string, optional
+        Jacobian of the residuals used to optimize the non-linear parameters:
+
+        * ``'2-point'`` - Finite differences of the residuals (default).
+        * ``'varpro'`` - Exact variable-projection Jacobian (Golub and Pereyra). Cheaper, but a component
+          with zero amplitude has zero derivatives and cannot be switched back on. Not used with
+          ``extrapenalty``.
 
     subsets : array_like, optional 
         Vector of dataset subset indices, if the datasets are passed concatenated instead of a list.
@@ -577,21 +604,27 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         Estimated or user-given noise standard deviations.
     """
 
-    if verbose>0: 
+    if verbose>0:
         print(f'{timestamp()} Preparing the SNLLS analysis...')
-    
+
     # Ensure that all arrays are numpy.nparray
     par0 = np.atleast_1d(par0)
+    _check_nnls_solver(nnlsSolver)
+    if jacobian not in ('2-point','varpro'):
+        raise ValueError("The keyword argument 'jacobian' must be '2-point' or 'varpro'.")
+    extrapenalty = _check_extrapenalty(extrapenalty)
+    includeExtrapenalty = extrapenalty is not None
+    modeluq = uq and modeluq
 
-    # Parse multiple datsets and non-linear operators into a single concatenated vector/matrix
-    y, Amodel, weights, mask, subsets, noiselvl = parse_multidatasets(y, Amodel, weights, noiselvl, masks=mask, subsets=subsets)    
-    
+    # Concatenate multiple datasets and design matrices
+    y, Amodel, weights, mask, subsets, noiselvl = parse_multidatasets(y, Amodel, weights, noiselvl, masks=mask, subsets=subsets)
+
     if not callable(Amodel):
         Amatrix = Amodel.copy()
         Amodel = lambda _: Amatrix
         par0 = np.array([])
 
-    if regparamrange is None: 
+    if regparamrange is None:
         regparamrange = [1e-8,1e3]
 
     # Get info on the problem parameters and non-linear operator
@@ -604,73 +637,55 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     if np.shape(A0)[0]!=np.shape(y)[0]:
         raise RuntimeError(f"The number of elements ({np.shape(A0)[0]}) in the model's output does not match the number of elements ({np.shape(y)[0]}) in the data.")
 
+    # Complex-valued problems are fitted as stacked real and imaginary parts
     complexy = np.iscomplexobj(y)
-    imagsubsets = []
-    if complexy: 
-        # If the data is complex-valued
-        for subset in subsets:
-            imagsubsets.append(subset + len(y))
-        y = np.concatenate([y.real,y.imag])
-        weights = np.concatenate([weights,weights])   
-        mask = np.concatenate([mask,mask])   
+    complexA = np.iscomplexobj(A0)
     Amodel__ = Amodel
-    if np.iscomplexobj(A0):
+    if complexA:
     # If the design matrix is complex-valued
         def Amodel(p):
             A = Amodel__(p)
             return np.concatenate([A.real,A.imag])
         A0 = np.concatenate([A0.real,A0.imag])
-        if not complexy: 
-            # If the data is not complex-valued
-            y = np.concatenate([y,np.zeros_like(y)])  
-            weights = np.concatenate([weights,weights])
-            mask = np.concatenate([mask,mask])      
     elif complexy:
         # If the design matrix is not complex-valued, but the data is
-        Amodel = lambda p: np.concatenate([Amodel__(p),np.zeros_like(A0)]) 
+        Amodel = lambda p: np.concatenate([Amodel__(p),np.zeros_like(A0)])
+    y, weights, mask, subsets, imagsubsets = _split_complex(y, weights, mask, subsets, complexy, complexA)
 
-
-    Nnonlin = len(par0)
     Nlin = np.shape(A0)[1]
-
-    includeExtrapenalty = extrapenalty is not None
-    if includeExtrapenalty:
-        extrapenalty = np.atleast_1d(extrapenalty)
-        for penalty in extrapenalty:
-            if not callable(penalty):
-                raise TypeError("The keyword argument 'extrapenalty' must be a callable function or a list thereof.")
-
 
     # Checks for bounds constraints
     # ----------------------------------------------------------
     lb,ub,nonLinearBounded = _check_bounds(lb,ub,par0=par0)
-    lbl,ubl,linearBounded = _check_bounds(lbl,ubl,N=Nlin)
-
-    nonlin_frozen,nonlin_parfrozen = _check_frozen(nonlin_frozen,par0=par0)
+    lbl,ubl,_ = _check_bounds(lbl,ubl,N=Nlin)
     lin_frozen,lin_parfrozen = _check_frozen(lin_frozen,N=Nlin)
-
     Nlin_notfrozen = Nlin - np.sum(lin_frozen)
+
+    # Prepare the optimal solver setup for the linear problem
+    if Nlin_notfrozen>0:
+        A0red = A0[:,~lin_frozen]
+        _, L, linSolver, parseResult, validateResult, includeRegularization = _prepare_linear_lsq(A0red,lbl[~lin_frozen],ubl[~lin_frozen],reg,regop,lin_tol,lin_maxiter,nnlsSolver)
+    else:
+        L, linSolver, parseResult, validateResult = None, None, None, None
+        includeRegularization = False
+
+    if verbose>0:
+        print(f'{timestamp()} Preparations completed.')
+
+    _Amodel = Amodel
+    Nnonlin = len(par0)
+    nonlin_frozen,nonlin_parfrozen = _check_frozen(nonlin_frozen,par0=par0)
     Nnonlin_notfrozen = Nnonlin - np.sum(nonlin_frozen)
 
     lb_red,ub_red,par0_red = [var[~nonlin_frozen] for var in [lb,ub,par0]]
-    lbl_red,ubl_red = [var[~lin_frozen] for var in [lbl,ubl]]
-    A0red = A0[:,~lin_frozen]
-    # Redefine model to take just the unfrozen parameter subset
 
-    _Amodel = Amodel
+    # Redefine model to take just the unfrozen parameter subset
     Amodel = lambda param: _Amodel(_unfrozen_subset(param,nonlin_frozen,nonlin_parfrozen))
 
     if includeExtrapenalty:
         extrapenalty_ = [penalty for penalty in extrapenalty]
         # The default argument binds each penalty, not the last one
         extrapenalty = [lambda pnonlin, plin, penalty=penalty: penalty(_unfrozen_subset(pnonlin,nonlin_frozen,nonlin_parfrozen), plin) for penalty in extrapenalty_]
-
-    # Prepare the optimal solver setup for the linear problem
-
-    if Nlin_notfrozen>0:
-        _, L, linSolver, parseResult, validateResult, includeRegularization = _prepare_linear_lsq(A0red,lbl_red,ubl_red,reg,regop,lin_tol,lin_maxiter,nnlsSolver)
-    else: 
-        includeRegularization = False
 
     # Pre-allocate nonlocal variables
     check = False
@@ -679,9 +694,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     alpha = None
     xfit = np.zeros(Nlin)
     A_prev = None
-
-    if verbose>0: 
-        print(f'{timestamp()} Preparations completed.')
+    p_last = None
 
 
     def linear_problem(y,A,optimize_alpha,alpha):
@@ -689,25 +702,25 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         """
         Linear problem
         ------------------
-        Solves the linear subproblem of the SNLLS objective function via linear LSQ 
+        Solves the linear subproblem of the SNLLS objective function via linear LSQ
         constrained, unconstrained, or regularized.
         """
 
-        # If all linear parameters are frozen, do not optimize 
+        # If all linear parameters are frozen, do not optimize
         if Nlin_notfrozen==0:
             return lin_parfrozen.astype(float), None
 
-        # Remove columns corresponding to frozen linear parameters 
+        # Remove columns corresponding to frozen linear parameters
         Ared = A[:,~lin_frozen]
         # Frozen component of the model response
         yfrozen = (A[:,lin_frozen]@lin_parfrozen[lin_frozen]).astype(float)
 
         # Optimiza the regularization parameter only if needed
-        
+
 
         if optimize_alpha:
             linsolver_result = lambda AtA, Aty: parseResult(linSolver(AtA, Aty))
-            output = dl.selregparam((y-yfrozen)[mask], Ared[mask,:], linsolver_result, regparam, 
+            output = dl.selregparam((y-yfrozen)[mask], Ared[mask,:], linsolver_result, regparam,
                                         weights=weights[mask], regop=L, noiselvl=noiselvl,
                                         searchrange=regparamrange,full_output=True)
             alpha = output[0]
@@ -715,7 +728,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
             alpha_stats['functional'] = output[2]
             alpha_stats['residuals'] = output[3]
             alpha_stats['penalties'] = output[4]
-            
+
 
         # Components for linear least-squares
         AtA, Aty = _lsqcomponents((y-yfrozen)[mask], Ared[mask,:], L, alpha, weights=weights[mask])
@@ -737,20 +750,16 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         """
         Effective number of linear parameters
         -------------------------------------
-        Trace of the hat matrix H = Aw (Aw^T Aw + alpha^2 L^T L)^-1 Aw^T of the (regularized)
-        linear problem, with Aw the weighted design matrix. Computed as trace((AtAreg)^-1 Aw^T Aw).
-        Only needed at the solution, for the goodness-of-fit statistics.
+        Trace of the hat matrix H = Aw (Aw^T Aw + alpha^2 L^T L)^-1 Aw^T, with Aw the weighted
+        design matrix, computed as in selregparam. Used for the goodness-of-fit statistics.
         """
         if Nlin_notfrozen==0:
             return 0
         Ared = A[:,~lin_frozen]
-        AtAreg, _ = _lsqcomponents(y[mask], Ared[mask,:], L, alpha, weights=weights[mask])
+        AtA, _ = _lsqcomponents(y[mask], Ared[mask,:], None, 0, weights=weights[mask])
+        AtAreg = AtA + alpha**2*(L.T@L) if L is not None else AtA
         Aw = weights[mask,np.newaxis]*Ared[mask,:]
-        AtA = Aw.T@Aw
-        try:
-            Ndof = np.trace(np.linalg.solve(AtAreg,AtA))
-        except np.linalg.LinAlgError:
-            Ndof = np.trace(np.linalg.pinv(AtAreg)@AtA)
+        Ndof = _influence_quantities(AtA, AtAreg, Aw)[0]
         return np.maximum(0,Ndof)
     #===========================================================================
 
@@ -760,23 +769,22 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         Residuals function
         ------------------
         Provides vector of residuals, which is the objective function for the
-        non-linear least-squares solver. 
+        non-linear least-squares solver.
         """
 
-        nonlocal par_prev, check, regparam_prev, xfit, alpha, alpha_stats, A_prev
-
-
+        nonlocal par_prev, check, regparam_prev, xfit, alpha, alpha_stats, A_prev, p_last
 
         # Non-linear model evaluation
         A = Amodel(p)
         A_prev = A
+        p_last = None if p is None else np.array(p,dtype=float)
 
         # Check whether optimization of the regularization parameter is needed
         if includeRegularization :
             if type(regparam) is str:
                 if Nnonlin_notfrozen>0:
                     # If the parameter vector has not changed by much...
-                    # (relative change for |p|>=1, absolute change below, as in the finite-difference steps of least_squares)
+                    # (relative change for |p|>=1, absolute below)
                     if check and np.all(np.abs(p - par_prev) <= alphareopt*np.maximum(np.abs(p),1)):
                         # ...use the alpha optimized in the previous iteration
                         optimize_alpha = False
@@ -825,6 +833,65 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         return res
     #===========================================================================
 
+    def JacobianFcn(p):
+    #===========================================================================
+        """
+        Variable-projection Jacobian
+        ----------------------------
+        Jacobian of r(p) = At(p) x(p) - yt, with At = [W A; alpha L], yt = [W y; 0] and x(p)
+        the solution of the linear problem. For the free linear parameters F (not frozen, not
+        at a bound), Golub and Pereyra [1], Eq. 4.1, at fixed alpha:
+
+            dr/dp_j = P (dAt/dp_j) x - At_F (At_F^T At_F)^-1 (dAt_F/dp_j)^T r
+
+        with P = I - At_F (At_F^T At_F)^-1 At_F^T and dAt/dp_j = [W dA/dp_j; 0]. dA/dp_j is
+        computed by finite differences of the model alone, without solving linear problems.
+
+        [1] G. Golub, V. Pereyra, SIAM J. Numer. Anal. 10 (1973) 413-432. The differentiation of
+            pseudo-inverses and nonlinear least squares problems whose variables separate.
+        """
+        # Linear parameters, design matrix and residual at p
+        if p_last is None or not np.array_equal(p,p_last):
+            ResidualsFcn(p)
+        A, x = A_prev, xfit
+        res = (weights*(A@x - y))[mask]
+
+        # Free linear parameters: not frozen and not at a bound (with a tolerance for the
+        # ~1e-12 that interior-point solvers leave at the bound)
+        xred = x[~lin_frozen]
+        tol = 1e-8*np.max(np.abs(xred)) if np.any(xred!=0) else 0
+        free = (xred > lbl[~lin_frozen] + tol) & (xred < ubl[~lin_frozen] - tol)
+        nfree = np.sum(free)
+        if nfree==0:
+            # No free linear parameters (frozen or at a bound): r(p) = W(A(p)x - y) with constant x
+            J = Jacobian(lambda p_: (weights*(Amodel(p_)@x))[mask], p, lb_red, ub_red, f0=(weights*(A@x))[mask])
+            if includeRegularization:
+                J = np.concatenate((J, np.zeros((np.shape(L)[0],len(p)))))
+            return J
+        WA = lambda A_: (weights[:,np.newaxis]*A_)[mask]
+        Aw = WA(A[:,~lin_frozen])[:,free]
+
+        # d(W A x)/dp and d((W A_F)^T r)/dp at fixed x and r, from the same model calls
+        def products(p_):
+            WAp = WA(Amodel(p_))
+            return np.concatenate((WAp@x, WAp[:,~lin_frozen][:,free].T@res))
+        dproducts = Jacobian(products, p, lb_red, ub_red, f0=np.concatenate(((weights*(A@x))[mask], Aw.T@res)))
+        D, V = dproducts[:-nfree or None], dproducts[len(dproducts)-nfree:]
+
+        # Normal-equations matrix of the free linear parameters
+        AtA = Aw.T@Aw
+        if includeRegularization:
+            LF = L[:,free]
+            AtA = AtA + alpha**2*LF.T@LF
+        # Both terms in one solve: J = [D; 0] - At_F C,
+        # with C = (At_F^T At_F)^-1 (At_F^T [D; 0] + V)
+        C = _solve(AtA, Aw.T@D + V)
+        J = D - Aw@C
+        if includeRegularization:
+            J = np.concatenate((J, -alpha*LF@C))
+        return J
+    #===========================================================================
+
     alpha_stats = {'alphas_evaled':[],'functional':[],'residuals':[],'penalties':[]}
 
     # -------------------------------------------------------------------
@@ -832,9 +899,9 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     # -------------------------------------------------------------------
     if Nnonlin_notfrozen==0 and Nlin_notfrozen>0:
 
-        if verbose>0: 
+        if verbose>0:
             print(f'{timestamp()} Linear least-squares routine in progress...')
-    
+
         if type(regparam) is str and includeRegularization:
             # Optimized regularization parameter
             alpha = regparam
@@ -846,7 +913,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
 
         # Solve the linear LSQ problem
         linfit, alpha = linear_problem(y,Amodel(None),optimize_alpha,alpha)
-        
+
         # Compute the residual
         res = ResidualsFcn(None)
 
@@ -858,7 +925,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     # -------------------------------------------------------------------
     elif Nnonlin_notfrozen>0:
 
-        if verbose>0: 
+        if verbose>0:
             print(f'{timestamp()} Non-linear least-squares routine in progress...')
 
         # Preprare multiple start global optimization if requested
@@ -866,45 +933,50 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
             raise TypeError('Multistart optimization cannot be used with unconstrained non-linear parameters.')
         multiStartPar0 = multistarts(multistart, par0_red, lb_red, ub_red)
 
+        # The varpro Jacobian needs x(p) to minimize the residuals, which penalties break
+        jacobian = JacobianFcn if jacobian=='varpro' and not includeExtrapenalty else '2-point'
+
         # Pre-allocate containers for multi-start run
-        fvals, nonlinfits, linfits, sols = [],[],[],[]
+        fvals, nonlinfits, alphas, sols = [],[],[],[]
 
         # Multi-start global optimization
         for par0 in multiStartPar0:
 
             # Run the non-linear solver
-            sol = least_squares(ResidualsFcn, par0, bounds=(lb_red, ub_red), max_nfev=int(max_nfev), xtol=xtol, ftol=ftol, verbose=verbose)
+            sol = least_squares(ResidualsFcn, par0, jac=jacobian, bounds=(lb_red, ub_red), max_nfev=int(max_nfev), xtol=xtol, ftol=ftol, verbose=verbose)
             nonlinfits.append(sol.x)
-            linfits.append(xfit)
-            fvals.append(2*sol.cost) # least_squares uses 0.5*sum(residual**2)          
+            alphas.append(regparam_prev)
+            fvals.append(2*sol.cost) # least_squares uses 0.5*sum(residual**2)
             sols.append(sol)
 
         # Find global minimum from multiple runs
         globmin = np.argmin(fvals)
-        linfit = linfits[globmin]
         nonlinfit = nonlinfits[globmin]
+        regparam_prev = alphas[globmin]
         fvals = np.min(fvals)
-            
-    # Insert frozen parameters back into the nonlinear parameter vector  
-    if nonlinfit is not None: 
+
+    # Insert frozen parameters back into the nonlinear parameter vector
+    if nonlinfit is not None:
         par_prev = nonlinfit.copy()
     nonlinfit = _insertfrozen(nonlinfit,nonlin_parfrozen,nonlin_frozen)
 
     # Compute the fit residual
     _ResidualsFcn = lambda nonlinfit: ResidualsFcn(_unfrozen_subset_inv(nonlinfit,nonlin_frozen))
     res = _ResidualsFcn(nonlinfit)
+    # Linear parameters at the solution (the optimizer's last evaluation can be elsewhere)
+    linfit = xfit
     fvals = np.sum(res**2)/len(res)
     # Effective number of linear parameters at the solution
     Ndof_lin = linear_dof(A_prev,alpha)
 
-    if verbose>0: 
+    if verbose>0:
         print(f'{timestamp()} Least-squares routine finished.')
 
     # Uncertainty analysis
     #---------------------
     if uq:
-        
-        if verbose>0: 
+
+        if verbose>0:
             print(f'{timestamp()} Uncertainty analysis in progress...')
 
         # Define the indices of the parameter subsets
@@ -916,7 +988,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
             "Get the uncertainty quantification for a subset of parameters"
 
             subset_model = lambda x: x[subset]
-            # The Jacobian of the selection is the selection matrix: no finite differences needed
+            # The Jacobian of a selection is the selection matrix
             selection = np.eye(len(uq_full.mean))[subset]
             uq_subset = uq_full.propagate(subset_model,lb=subset_lb, ub=subset_ub, jacobian=selection)
 
@@ -924,7 +996,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         #-----------------------------------------------------------------------------
 
         def residuals_fixedlin(pnonlin):
-            "Residual vector as a function of all non-linear parameters, at the fitted linear parameters"
+            "Residuals as a function of the non-linear parameters, at the fitted linear ones"
             res = (weights*(_Amodel(pnonlin)@linfit - y))[mask]
             if includeExtrapenalty:
                 for penalty in extrapenalty_:
@@ -933,11 +1005,10 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
                 res = np.concatenate((res,_penalty_augmentation(alpha, L, linfit[~lin_frozen],'residual')))
             return res
 
-        # Jacobian (non-linear part), at fixed linear parameters. The Gauss-Newton covariance from
-        # J = [∂r/∂θ, ∂r/∂x] is then that of (θ,x). The Jacobian of the variable-projection residual,
-        # with x re-solved at each θ, would give the covariance of (θ, x - (dx/dθ)θ) instead.
+        # Non-linear Jacobian at fixed linear parameters: J = [∂r/∂θ, ∂r/∂x] gives the
+        # covariance of (θ, x)
         Jnonlin = Jacobian(residuals_fixedlin,nonlinfit,lb,ub)
-        # Jacobian (linear part). A single linear parameter has no trapezoid area, so its magnitude is used instead.
+        # Linear Jacobian, scaled by the area of x (its magnitude for a single parameter)
         scale = np.trapezoid(linfit,np.arange(Nlin)) if Nlin>1 else np.sum(np.abs(linfit))
         if scale==0 or not np.isfinite(scale):
             scale = 1
@@ -953,7 +1024,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         Jlin *= scale
         # Full Jacobian
         J = np.concatenate((Jnonlin,Jlin),axis=1)
-        # Frozen parameters are not fitted: zero columns leave them out of the covariance of the others
+        # Zero columns leave the frozen parameters out of the covariance
         frozen = np.concatenate([nonlin_frozen,lin_frozen])
         J[:,frozen] = 0
 
@@ -965,12 +1036,10 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         lbs = np.concatenate((lb, lbl))
         ubs = np.concatenate((ub, ubl))
 
-        # The linear columns of J were multiplied by scale, i.e. F holds the covariance of
-        # linfit/scale: scaling their rows by scale scales the linear block by scale² and
-        # the non-linear/linear cross-covariances by scale
+        # Undo the scaling of the linear columns of J
         covfactor[lin_subset,:] *= scale
 
-        # Frozen parameters have no uncertainty: zero rows give zero rows and columns of C
+        # Frozen parameters have no uncertainty
         covfactor[frozen,:] = 0
 
         # Construct the uncertainty quantification object
@@ -985,7 +1054,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
         paramuq_lin = UQResult('void')
         paramuq = UQResult('void')
 
-    if verbose>0: 
+    if verbose>0:
         print(f'{timestamp()} Uncertainty analysis completed.')
         print(f'{timestamp()} Model evaluation in progress...')
 
@@ -994,6 +1063,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     nonlin_idx = np.arange(len(nonlinfit))
     lin_idx = np.arange(len(nonlinfit),len(parfit))
     Amodel = _Amodel # Use the model with the full parameter set
+    complexy = complexy
     def Asubset(n,pnonlin):
         "Design matrix of the n-th model response, y_n = Asubset(n,pnonlin)@plin"
         A = Amodel(pnonlin)
@@ -1004,7 +1074,7 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     def ymodel(n):
         return lambda p: Asubset(n,p[nonlin_idx])@p[lin_idx]
     def yjacobian(n):
-        "Jacobian of the n-th model response: finite differences for the non-linear parameters, exact for the linear ones"
+        "Jacobian of the n-th model response (finite differences for the non-linear parameters)"
         def jacobian():
             if len(nonlin_idx)>0:
                 fcn = lambda pnonlin: Asubset(n,pnonlin)@linfit
@@ -1028,33 +1098,63 @@ def snlls(y, Amodel, par0=None, lb=None, ub=None, lbl=None, ubl=None, nnlsSolver
     # Make lists of data and fits
     ys = [y[subset] for subset in subsets]
     masks = [mask[subset] for subset in subsets]
-    if complexy: 
+    if complexy:
         ys = [ys[n] + 1j*y[imagsubset] for n,imagsubset in enumerate(imagsubsets)]
     yfits = modelfit.copy()
     yuq = modelfituq.copy()
 
-    if verbose>0: 
+    if verbose>0:
         print(f'{timestamp()} Model evaluation completed.')
 
     # Goodness-of-fit
     # ---------------
-    Ndof = Nnonlin + Ndof_lin 
+    Ndof = Nnonlin + Ndof_lin
     stats = _goodness_of_fit_stats(ys,yfits,noiselvl,Ndof,masks)
 
-    # Prepare the plot function inputs 
+    # Prepare the plot function inputs
     plot_inputs=[ys,yfits,yuq,noiselvl,masks]
 
-    if len(stats) == 1: 
+    if len(stats) == 1:
         stats = stats[0]
         modelfit = modelfit[0]
         modelfituq = modelfituq[0]
 
-    # return FitResult(y=ys, mask=mask, nonlin=nonlinfit, lin=linfit, param=parfit, model=modelfit, nonlinUncert=paramuq_nonlin,
-    #                  linUncert=paramuq_lin, paramUncert=paramuq, modelUncert=modelfituq, regparam=alpha, plot=plotfcn,
-    #                  stats=stats, cost=fvals, residuals=res, noiselvl=noiselvl, regparam_stats=alpha_stats)
-    return FitResult(y=ys, mask=mask, nonlin=nonlinfit, lin=linfit, param=parfit, model=modelfit, nonlinUncert=paramuq_nonlin,
+    result = FitResult(y=ys, mask=mask, nonlin=nonlinfit, lin=linfit, param=parfit, model=modelfit, nonlinUncert=paramuq_nonlin,
                     linUncert=paramuq_lin, paramUncert=paramuq, modelUncert=modelfituq, regparam=alpha,
                     stats=stats, cost=fvals, residuals=res, noiselvl=noiselvl, regparam_stats=alpha_stats, __plot_inputs=plot_inputs)
+    return result
+# ===========================================================================================
+
+
+# ===========================================================================================
+def _check_extrapenalty(extrapenalty):
+    "Validate the penalties and return them as an array, or None without penalties"
+    if extrapenalty is None:
+        return None
+    extrapenalty = np.atleast_1d(extrapenalty)
+    for penalty in extrapenalty:
+        if not callable(penalty):
+            raise TypeError("The keyword argument 'extrapenalty' must be a callable function or a list thereof.")
+    return extrapenalty
+# ===========================================================================================
+
+# ===========================================================================================
+def _split_complex(y, weights, mask, subsets, complexy, complexA):
+    "Stack the real and imaginary parts of complex-valued problems"
+    imagsubsets = []
+    if complexy:
+        # If the data is complex-valued
+        for subset in subsets:
+            imagsubsets.append(subset + len(y))
+        y = np.concatenate([y.real,y.imag])
+        weights = np.concatenate([weights,weights])
+        mask = np.concatenate([mask,mask])
+    elif complexA:
+        # If the design matrix is complex-valued, but the data is not
+        y = np.concatenate([y,np.zeros_like(y)])
+        weights = np.concatenate([weights,weights])
+        mask = np.concatenate([mask,mask])
+    return y, weights, mask, subsets, imagsubsets
 # ===========================================================================================
 
 
@@ -1332,4 +1432,118 @@ def qpnnls(AtA, Atb):
             except:
                 x = lb
     return x
+#=====================================================================================
+
+#=====================================================================================
+def daqpnnls(AtA, Atb):
+    r"""
+    Non-negative least-squares (NNLS) via the DAQP package.
+
+    Solves the problem
+
+    .. math:: \min \Vert b - Ax \Vert^2 \quad \text{subject to} \quad x \geq 0
+
+    where ``AtA`` `= A^TA` and ``Atb`` `= A^Tb`, as the quadratic program
+    `\min \frac{1}{2} x^T A^TA x - (A^Tb)^T x` with simple bounds `x \geq 0`,
+    using the dual active-set solver DAQP [1]_.
+    If DAQP does not find the optimum (e.g. for a singular ``AtA``), the problem is
+    solved with :func:`scipynnls` instead.
+
+    Parameters
+    ----------
+    AtA : matrix_like
+        Matrix `A^TA`
+    Atb : array_like
+        Vector `A^Tb`
+
+    Returns
+    -------
+    x : ndarray
+        Solution vector.
+
+    References
+    ----------
+    .. [1] D. Arnström, A. Bemporad and D. Axehill (2022). A dual active-set solver for
+           embedded quadratic programming using recursive LDLᵀ updates.
+           IEEE Transactions on Automatic Control, 67(8), 4362-4369.
+    """
+    if daqp is None:
+        raise ModuleNotFoundError(
+            'The daqp package is required for this function. '
+            'Install it with "pip install daqp".')
+
+    AtA = np.ascontiguousarray(AtA, dtype=float)
+    Atb = np.ascontiguousarray(Atb, dtype=float)
+    N = len(Atb)
+    # Bounds only (no general constraints): 0 <= x <= inf
+    x, _, exitflag, _ = daqp.solve(AtA, -Atb, np.zeros((0, N)), np.full(N, np.inf), np.zeros(N))
+    if exitflag < 1:
+        return scipynnls(AtA, Atb)
+    # Clip round-off below zero (of order 1e-24)
+    return np.maximum(x, 0)
+#=====================================================================================
+
+#=====================================================================================
+def scipynnls(AtA, Atb):
+    r"""
+    Non-negative least-squares (NNLS) via SciPy's Lawson–Hanson solver.
+
+    Solves the problem
+
+    .. math:: \min \Vert b - Ax \Vert^2 \quad \text{subject to} \quad x \geq 0
+
+    where ``AtA`` `= A^TA` and ``Atb`` `= A^Tb`. Only the normal equations are known, so the
+    problem is rewritten as the equivalent NNLS problem `\min \Vert Rx - d \Vert^2` with
+    `A^TA = R^TR` (Cholesky) and `d = R^{-T} A^Tb`, which has the same objective up to a
+    constant. This is solved with ``scipy.optimize.nnls`` (Lawson–Hanson active-set
+    algorithm [1]_). Parameters with a zero column of `A` are set to zero. If the iteration
+    limit is reached, the problem is solved with SciPy's bounded-variable least-squares
+    solver instead.
+
+    Parameters
+    ----------
+    AtA : matrix_like
+        Matrix `A^TA`
+    Atb : array_like
+        Vector `A^Tb`
+
+    Returns
+    -------
+    x : ndarray
+        Solution vector.
+
+    References
+    ----------
+    .. [1] C. L. Lawson and R. J. Hanson (1995). Solving Least Squares Problems.
+           SIAM, Chapter 23.
+    """
+    AtA = np.asarray(AtA, dtype=float)
+    Atb = np.asarray(Atb, dtype=float)
+    # A zero column of A does not affect the objective. Left in, it would get an arbitrary
+    # value from the rounding errors of the factorization below.
+    zero = np.diag(AtA)==0
+    if np.any(zero):
+        x = np.zeros(len(Atb))
+        if not np.all(zero):
+            x[~zero] = scipynnls(AtA[np.ix_(~zero,~zero)], Atb[~zero])
+        return x
+    # Scale to unit diagonal (x = D z, D > 0, so z >= 0 <=> x >= 0)
+    G, s = _equilibrate(AtA)
+    h = s*Atb
+    try:
+        R = scipy.linalg.cholesky(G, lower=False, check_finite=False)
+        d = scipy.linalg.solve_triangular(R, h, trans='T', check_finite=False)
+    except np.linalg.LinAlgError:
+        # Singular AtA (e.g. collinear columns): G = Rᵀ R with R = √Λ Vᵀ on its range
+        w, V = np.linalg.eigh(G)
+        keep = w > len(w)*np.finfo(float).eps*np.max(np.abs(w))
+        sqw = np.sqrt(w[keep])
+        R = sqw[:, np.newaxis]*V[:, keep].T
+        d = (V[:, keep].T@h)/sqw
+    try:
+        z = nnls(R, d, maxiter=10*len(h))[0]
+    except RuntimeError:
+        # Iteration limit reached (very rare): same problem with SciPy's BVLS solver
+        z = lsq_linear(R, d, bounds=(0, np.inf), method='bvls').x
+    return s*z
 #=====================================================================================

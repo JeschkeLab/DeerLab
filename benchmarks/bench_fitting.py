@@ -60,6 +60,39 @@ def test_4pdeer_single_pathway_qp(benchmark, data_4pdeer):
 # ======================================================================
 
 @pytest.mark.benchmark(group='fit')
+def test_4pdeer_single_pathway_cvx(benchmark, data_4pdeer):
+    "4-pulse DEER, single pathway, Tikhonov regularization with cvxopt as non-negative least-squares solver"
+    d = data_4pdeer
+
+    def analysis():
+        experiment = dl.ex_4pdeer(d['tau1'], d['tau2'], pathways=[1])
+        Vmodel = dl.dipolarmodel(d['t'], d['r'], experiment=experiment)
+        return dl.fit(Vmodel, d['V'],nnlsSolver='cvx')
+
+    results = run_cold(benchmark, analysis)
+
+    assert overlap(d['r'], results.P) > 0.9
+# ======================================================================
+
+@pytest.mark.benchmark(group='fit')
+def test_4pdeer_single_pathway_daqp(benchmark, data_4pdeer):
+    "4-pulse DEER, single pathway, Tikhonov regularization with DAQP as non-negative least-squares solver"
+    d = data_4pdeer
+    if not hasattr(dl, 'daqpnnls'):
+        pytest.skip('This DeerLab version has no DAQP solver')
+    pytest.importorskip('daqp')
+
+    def analysis():
+        experiment = dl.ex_4pdeer(d['tau1'], d['tau2'], pathways=[1])
+        Vmodel = dl.dipolarmodel(d['t'], d['r'], experiment=experiment)
+        return dl.fit(Vmodel, d['V'],nnlsSolver='daqp')
+
+    results = run_cold(benchmark, analysis)
+
+    assert overlap(d['r'], results.P) > 0.9
+# ======================================================================
+
+@pytest.mark.benchmark(group='fit')
 def test_4pdeer_3pathways(benchmark, data_4pdeer_3pathways):
     "4-pulse DEER, three dipolar pathways (pathway 3 refocuses at t=0), Tikhonov regularization"
     d = data_4pdeer_3pathways

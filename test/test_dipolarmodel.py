@@ -436,6 +436,33 @@ def test_fit_Pnonparametric_normalization(V1path):
 # ======================================================================
 
 # ======================================================================
+def test_fit_without_uq(V1path):
+    "Check that a fit without uncertainty quantification returns the same values and void uncertainties"
+
+    Vmodel = dipolarmodel(t,r,Bmodel=bg_hom3d,npathways=1)
+    result = fit(Vmodel,V1path,ftol=1e-5)
+    result_nouq = fit(Vmodel,V1path,ftol=1e-5,uq=False)
+
+    assert np.array_equal(result_nouq.param,result.param) and np.array_equal(result_nouq.P,result.P)
+    for uq in ['modUncert','PUncert','P_scaleUncert','bgUncert','modelUncert','paramUncert']:
+        assert getattr(result_nouq,uq).type=='void'
+    assert 'Model parameters' in str(result_nouq)
+# ======================================================================
+
+# ======================================================================
+def test_fit_jacobian_choice(V1path): 
+    "Check that fits use the variable-projection Jacobian, unless several amplitudes of a parametric model can reach zero"
+    from deerlab.fit import _prepare_fit
+    nonparametric = dipolarmodel(t,r,Bmodel=bg_hom3d,npathways=1)
+    parametric = dipolarmodel(t,r,dd_gauss2,bg_hom3d,npathways=1)
+    assert _prepare_fit(nonparametric,V1path).jacobian == 'varpro'
+    # Amplitudes held above the floor
+    assert _prepare_fit(parametric,V1path).jacobian == 'varpro'
+    # No floor with regularization: the amplitudes can reach zero
+    assert _prepare_fit(parametric,V1path,reg=True).jacobian == '2-point'
+# ======================================================================
+
+# ======================================================================
 def test_fit_parametric_not_regularized(V1path): 
     "Check that reg='auto' regularizes non-parametric models, but not parametric models with several amplitudes"
     Vmodel = dipolarmodel(t,r,Bmodel=bg_hom3d,npathways=1)
@@ -1009,4 +1036,14 @@ def test_location_bounds_keep_tighter_bounds():
     assert Vmodel.mean1.lb == 2.2 and Vmodel.mean1.ub == 2.8
     assert Vmodel.mean2.lb == 2 and Vmodel.mean2.ub == 3
     assert Vmodel.mean2.par0 == 3
+# ======================================================================
+
+# ======================================================================
+def test_fit_rejects_snlls_settings(V1path):
+    "Check that fit rejects the snlls arguments it sets itself"
+    Vmodel = dipolarmodel(t,r,Bmodel=bg_hom3d,npathways=1)
+    with raises(TypeError, match='extrapenalty'):
+        fit(Vmodel,V1path,extrapenalty=lambda nonlin,lin: lin)
+    with raises(TypeError, match='jacobian'):
+        fit(Vmodel,V1path,jacobian='2-point')
 # ======================================================================

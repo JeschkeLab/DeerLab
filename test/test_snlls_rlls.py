@@ -32,11 +32,17 @@ def mock_data(design_matrix, reference):
 
 # ============================================================
 
+solvers = ['scipy','fnnls','cvx']
 try :
     import quadprog
-    solvers = ['qp','fnnls','cvx']
+    solvers.append('qp')
 except ImportError:
-    solvers = ['fnnls','cvx']
+    pass
+try :
+    import daqp
+    solvers.append('daqp')
+except ImportError:
+    pass
 
 @pytest.mark.parametrize('solver',solvers)
 def test_RLLS_fit_solvers(mock_data, design_matrix, reference, solver):

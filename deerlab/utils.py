@@ -493,7 +493,7 @@ def _psd_factor(C):
 #===============================================================================
 
 #===============================================================================
-def Jacobian(fcn, x0, lb, ub):
+def Jacobian(fcn, x0, lb, ub, f0=None):
     """ 
     Finite difference Jacobian estimation 
      
@@ -511,6 +511,8 @@ def Jacobian(fcn, x0, lb, ub):
         Lower bounds of `x`.  
     ub : ndarray 
         Upper bounds of `x`. 
+    f0 : ndarray, optional
+        Value of `f(x_0)`, if already known. Saves one evaluation of ``fcn``.
 
     Notes
     -----
@@ -519,7 +521,7 @@ def Jacobian(fcn, x0, lb, ub):
     function of the Scipy package.
 
     """
-    J = opt._numdiff.approx_derivative(fcn,x0,method='2-point',bounds=(lb,ub))
+    J = opt._numdiff.approx_derivative(fcn,x0,method='2-point',bounds=(lb,ub),f0=f0)
     J = np.atleast_2d(J) 
     return J
 #===============================================================================
@@ -1039,7 +1041,7 @@ def _config():
 
     # NNLS backendss
     nnls_backends ={}
-    for nnls_backend in ['numpy','scipy','cvxopt','quadprog']:
+    for nnls_backend in ['numpy','scipy','cvxopt','quadprog','daqp']:
         print(f'Testing backend: {nnls_backend}')
         state = importlib.util.find_spec(nnls_backend) is not None
         if state:

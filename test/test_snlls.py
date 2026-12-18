@@ -1,3 +1,4 @@
+import importlib.util
 import numpy as np
 from deerlab import dipolarkernel,dd_gauss,snlls,whitegaussnoise
 from deerlab.utils import skip_on, assert_docstring
@@ -353,6 +354,52 @@ def test_docstring():
 # ======================================================================
 
 # ======================================================================
+def _assert_same_fit(fit1, fit2):
+    "Assert that two SNLLS fit results are identical"
+    for key in ['nonlin','lin','model','cost','regparam','residuals','noiselvl']:
+        assert np.array_equal(np.asarray(fit1[key]), np.asarray(fit2[key])), key
+    assert fit1.paramUncert.type==fit2.paramUncert.type
+    if fit1.paramUncert.type!='void':
+        assert np.array_equal(fit1.paramUncert.covmat, fit2.paramUncert.covmat)
+# ======================================================================
+
+# ======================================================================
+def test_uq_levels(mock_data,mock_Amodel):
+    "Check the uncertainty quantification levels"
+    fit = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,uq=False)
+    assert fit.paramUncert.type=='void' and fit.modelUncert.type=='void'
+    fit = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
+    assert fit.paramUncert.type=='moment' and fit.modelUncert.type=='void'
+    fit = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,modeluq=True)
+    assert fit.paramUncert.type=='moment' and fit.modelUncert.type=='moment'
+# ======================================================================
+
+# ======================================================================
+def test_varpro_jacobian(mock_data,mock_Amodel):
+    "Check that the variable-projection Jacobian gives the same fit as finite differences"
+    fit_fd = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
+    fit_vp = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,jacobian='varpro')
+    assert np.allclose(fit_vp.nonlin,fit_fd.nonlin,rtol=1e-3)
+    assert np.allclose(fit_vp.model,fit_fd.model,atol=1e-3)
+    assert abs(np.log10(fit_vp.regparam/fit_fd.regparam)) < 0.05
+# ======================================================================
+
+# ======================================================================
+def test_varpro_jacobian_with_penalty(mock_data,mock_Amodel):
+    "Check that finite differences are used with custom penalties, also when the variable-projection Jacobian is requested"
+    penalty = lambda pnonlin, plin: 1e-3*np.diff(plin)
+    fit_fd = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,extrapenalty=penalty)
+    fit_vp = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,extrapenalty=penalty,jacobian='varpro')
+    for key in ['nonlin','lin','model','cost','regparam','residuals']:
+        assert np.array_equal(np.asarray(fit_vp[key]), np.asarray(fit_fd[key])), key
+# ======================================================================
+
+# ======================================================================
+def test_invalid_jacobian(mock_data,mock_Amodel):
+    "Check that an unknown Jacobian is rejected"
+    with pytest.raises(ValueError):
+        snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,jacobian='exact')
+# ======================================================================
 def test_model_uncertainty_invariant_to_linear_units():
     "Check that the model uncertainty does not depend on the units of the linear parameters"
 
@@ -435,6 +482,24 @@ def test_frozen_linear_with_regularization():
     assert np.all(fit.linUncert.std[r>6] == 0)
     assert np.all(fit.linUncert.std[r<=6] > 0)
 # ======================================================================
+
+def test_linear_dof_collinear_columns():
+    "Check that numerically collinear columns of the design matrix count once in the degrees of freedom"
+
+    rng = np.random.default_rng(1)
+    A = rng.normal(size=(50,3))
+    # Fourth column equal to the first one up to 1e-8: singular in the normal equations,
+    # where the 1e-8 difference is squared to below the machine precision
+    Acol = np.column_stack([A, A[:,0]*(1+1e-8)])
+    y = A@np.array([1,2,3]) + whitegaussnoise(np.arange(50),0.1,seed=1)
+
+    fit = snlls(y, Acol, reg=False, noiselvl=0.1)
+    reduced = snlls(y, A, reg=False, noiselvl=0.1)
+
+    assert np.isclose(fit.stats['chi2red'], reduced.stats['chi2red'])
+    assert np.isclose(fit.stats['aic'], reduced.stats['aic'])
+# ======================================================================
+
 # ======================================================================
 def _nnls_reference(A, b):
     from scipy.optimize import nnls
@@ -471,7 +536,7 @@ def test_small_nnls_closed_form(case):
 # ======================================================================
 
 # ======================================================================
-@pytest.mark.parametrize('solver', ['cvx', 'qp', 'fnnls'])
+@pytest.mark.parametrize('solver', ['scipy', pytest.param('daqp', marks=pytest.mark.skipif(importlib.util.find_spec('daqp') is None, reason='daqp is not installed')), 'cvx', 'qp', 'fnnls'])
 def test_small_nnls_all_solvers(solver):
     "Check that fits with two linear parameters give the same result for every NNLS solver"
     rr = np.linspace(2,6,100)
@@ -486,7 +551,7 @@ def test_small_nnls_all_solvers(solver):
 
 # ======================================================================
 @pytest.mark.parametrize('nlin', [2, 4])
-@pytest.mark.parametrize('solver', ['cvx', 'qp', 'fnnls'])
+@pytest.mark.parametrize('solver', ['scipy', pytest.param('daqp', marks=pytest.mark.skipif(importlib.util.find_spec('daqp') is None, reason='daqp is not installed')), 'cvx', 'qp', 'fnnls'])
 def test_lower_bounded_linear_solve(solver, nlin):
     "Check that linear parameters with non-zero lower bounds are solved as shifted NNLS, as by BVLS"
     from deerlab.solvers import _prepare_linear_lsq
@@ -502,4 +567,32 @@ def test_lower_bounded_linear_solve(solver, nlin):
     assert np.all(x >= lb)
     assert np.any(np.isclose(xref, lb))
     assert np.allclose(x, xref, atol=1e-6)
+# ======================================================================
+
+# ======================================================================
+def test_varpro_jacobian_no_free_linear(monkeypatch):
+    "Check the variable-projection Jacobian when all linear parameters are at a bound"
+    import deerlab.solvers as solvers
+    Amodel = lambda lam: dipolarkernel(t,r,mod=lam)
+    y = Amodel(0.3)@dd_gauss(r,3,0.2) + whitegaussnoise(t,0.01,seed=1)
+    # The upper bound is far below the distribution: all linear parameters end at it
+    ubl = np.full(len(r),1e-3)
+    fit_fd = snlls(y,Amodel,[0.5],[0],[1],lbl=np.zeros(len(r)),ubl=ubl,reg=False,uq=False)
+    # No linear solve without free parameters (LAPACK rejects empty matrices)
+    solve = solvers._solve
+    def checked_solve(M, b):
+        assert np.size(M) > 0
+        return solve(M, b)
+    monkeypatch.setattr(solvers, '_solve', checked_solve)
+    fit_vp = snlls(y,Amodel,[0.5],[0],[1],lbl=np.zeros(len(r)),ubl=ubl,reg=False,jacobian='varpro',uq=False)
+    assert np.all(fit_vp.lin == ubl)
+    assert np.isclose(fit_vp.nonlin[0], fit_fd.nonlin[0], atol=1e-6)
+# ======================================================================
+
+# ======================================================================
+def test_multistart_linear_parameters_at_solution(mock_data, mock_Amodel):
+    "Check that with multistart, the linear parameters and residuals are those at the returned solution"
+    fit = snlls(mock_data, mock_Amodel, [0.1], [0], [1], lbl=np.zeros(len(r)), multistart=3, weights=1, uq=False)
+    N = len(mock_data)
+    assert np.allclose(fit.residuals[:N], mock_Amodel(fit.nonlin[0])@fit.lin - mock_data, rtol=0, atol=1e-12)
 # ======================================================================
