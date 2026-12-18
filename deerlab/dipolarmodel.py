@@ -104,7 +104,6 @@ def _populate_dipolar_pathways_parameters(model,npathways,spins=2,samespins=True
     
     return model
 
-
 def dipolarmodel(t, r=None, Pmodel=None, Bmodel=bg_hom3d, experiment=None, parametrization='reftimes', npathways=1,  spins=2, harmonics=None,
                     excbandwidth=np.inf, orisel=None, g=[ge,ge], gridsize=1000, minamp=1e-3, samespins=True, triangles=None, interp=True,):
     """
@@ -137,7 +136,9 @@ def dipolarmodel(t, r=None, Pmodel=None, Bmodel=bg_hom3d, experiment=None, param
     Pmodel : :ref:`Model`, optional
         Model for the distance distribution. If not specified, a non-parametric
         distance distribution defined over ``r`` is used. For models with ``spins>2`` a multivariate 
-        Gaussian distance distribution is assumed.
+        Gaussian distance distribution is assumed. The bounds of its location parameters (``mean``, ``center``, 
+        ``location``, ``mode``) are narrowed to the range of ``r``: ``r`` should cover the whole distribution,
+        so extend it if a component lies near or beyond its ends.
     
     Bmodel : :ref:`Model`, optional
         Model for the intermolecular (background) contribution. If not specified,
@@ -611,6 +612,19 @@ def dipolarmodel(t, r=None, Pmodel=None, Bmodel=bg_hom3d, experiment=None, param
     for name,param in zip(DipolarSignal._order(),parameters):
         # Setting linear checks that the parameters correspond
         getattr(DipolarSignal,name).set(**_importparameter(param), linear=param.linear)
+
+    # Keep the location parameters (mean, center, location, mode) of a parametric distance distribution
+    # on the distance axis. The distribution is only evaluated on r, so a component centered outside it
+    # adds little or nothing to the signal, and the fit cannot bring it back.
+    if not Pnonparametric and spins==2:
+        for name in Pmodel._order():
+            param = getattr(DipolarSignal,name)
+            if name.rstrip('0123456789') in ('mean','center','location','mode') and param.unit=='nm' and not np.all(param.linear):
+                lb = max(np.max(param.lb), np.min(r))
+                ub = min(np.min(param.ub), np.max(r))
+                if lb<ub:
+                    # A start value outside the new bounds moves to the nearest bound
+                    param.set(lb=lb, ub=ub, par0=np.clip(param.par0, lb, ub))
 
     DipolarSignal.description = 'Dipolar signal model'
     # Set prior knowledge on the parameters if experiment is specified

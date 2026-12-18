@@ -171,9 +171,9 @@ def test_4pdeer_single_pathway_long_dd_gauss(benchmark, data_4pdeer_long_unimoda
 # ======================================================================
 
 @pytest.mark.benchmark(group='fit')
-def test_4pdeer_single_pathway_long_dd_gauss2(benchmark, data_4pdeer_long):
+def test_4pdeer_single_pathway_long_dd_gauss2(benchmark, data_4pdeer_long_lownoise):
     "4-pulse DEER, single pathway, parametric two-Gaussian distribution, long evolution time"
-    d = data_4pdeer_long
+    d = data_4pdeer_long_lownoise
 
     def analysis():
         experiment = dl.ex_4pdeer(d['tau1'], d['tau2'], pathways=[1])

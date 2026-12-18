@@ -1,3 +1,4 @@
+import warnings
 import numpy as np
 from deerlab.solvers import snlls, SNLLSProblem
 from deerlab.fitresult import FitResult
@@ -255,6 +256,25 @@ def _insert_snlls_optionals_docstrings():
     return decorator
 
 #==============================================================================================
+# Lower bound of the amplitudes, as a fraction of their total
+_AMPLITUDE_FLOOR = 0.05
+
+def _amplitude_floor(Amodel,par0,nonlinfrozen,y,mask,floored):
+    """
+    Lower bound for the amplitudes of a parametric model, relative to the scale of the data:
+    a fraction of their total when the model is fitted with all amplitudes equal, at the start values.
+    """
+    par0 = np.array([value if value is not None else start for value,start in zip(nonlinfrozen,par0)],dtype=float)
+    A = np.atleast_2d(Amodel(par0))
+    if A.shape[0]!=len(y): A = A.T
+    u = A[:,floored].sum(axis=1)
+    keep = np.ones(len(y),dtype=bool) if mask is None else np.asarray(mask,dtype=bool)
+    scale = np.real(np.vdot(u[keep],y[keep]))/np.real(np.vdot(u[keep],u[keep]))
+    if not np.isfinite(scale) or scale<=0:
+        return 0
+    return _AMPLITUDE_FLOOR*np.sum(floored)*scale
+
+#==============================================================================================
 @limit_blas_threads
 @_insert_snlls_optionals_docstrings()
 def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=None, mask=None, weights=None,
@@ -505,11 +525,24 @@ def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None
     # search, the bootstrap samples and the profile points are all solves of it. The set-up includes
     # the decision whether to regularize (reg='auto'), which is thus made once, at the start values.
     uq = kwargs.pop('uq', True)
+    Amodel_fcn = lambda param: model._fcn(constants,param)
+
+    # Keep every component of a parametric model present during the fit (e.g. both Gaussians of dd_gauss2).
+    # Once an amplitude reaches zero, the fit no longer depends on that component's shape (e.g. its mean and width),
+    # so the component cannot be switched back on. A small lower bound on the amplitudes prevents this.
+    floored = np.zeros(model.Nlin,dtype=bool)
+    if reg is False and not nonparametric:
+        floored = (lbl==0) & np.isinf(ubl) & ~frozenl.astype(bool)
+        if np.sum(floored)>=2:
+            lbl = lbl.astype(float)
+            lbl[floored] = _amplitude_floor(Amodel_fcn,par0,nonlinfrozen,y,mask,floored)
+        else:
+            floored[:] = False
+
     # Non-parametric models use the exact variable-projection Jacobian. Parametric models use finite
     # differences of the residuals: when an amplitude of a component (e.g. of a two-Gaussian distribution)
     # reaches its bound, the exact Jacobian of that component's non-linear parameters is zero, and the
     # fit cannot switch it back on.
-    Amodel_fcn = lambda param: model._fcn(constants,param)
     problem = SNLLSProblem(y, Amodel_fcn, par0, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights,
                            subsets=ysubsets, lin_frozen=linfrozen, nonlin_frozen=nonlinfrozen,
                            regparam=regparam, reg=reg, regparamrange=regparamrange, noiselvl=noiselvl,
@@ -533,7 +566,7 @@ def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None
     return SimpleNamespace(model=model, y=y, ysplit=ysplit, noiselvl=noiselvl, penalties=penalties, problem=problem,
                            fitfcn=fitfcn, solve_settings=solve_settings, layout=layout, param_idx=param_idx,
                            nonlinfrozen=nonlinfrozen, normalization=normalization, normfactor_keys=normfactor_keys,
-                           verbose_given='verbose' in kwargs, state=None)
+                           lbl=lbl, floored=floored, verbose_given='verbose' in kwargs, state=None)
 #==============================================================================================
 
 #==============================================================================================
@@ -551,6 +584,13 @@ def _run_fit(setup, bootstrap=0, bootcores=1):
     # Run the fitting algorithm
     fitresults = fitfcn(y)
     setup.state = fitresults._state
+    # An amplitude that ends at its lower bound marks a component the data do not support
+    if np.any(setup.floored):
+        linkeys = [key for key in model._order() if np.all(model._params[key].linear)]
+        atfloor = [key for key,value,bound,isfloored in zip(linkeys,fitresults.lin,setup.lbl,setup.floored) if isfloored and value<=bound*(1+1e-6)]
+        if atfloor:
+            warnings.warn(f"The amplitude(s) {', '.join(atfloor)} ended at their lower bound ({_AMPLITUDE_FLOOR:.0%} of the total). "
+                          "The data may not support that many components: consider a model with fewer components.")
     # Penalty weights of the returned fit
     penweights = list(fitresults._penweights) if len(penalties)>0 else []
 

@@ -173,6 +173,45 @@ def _solve(M, b):
 # ===========================================================================================
 
 # ===========================================================================================
+def _smallnnls(AtA, Atb):
+    """
+    Exact NNLS solution for one or two parameters
+    =============================================
+
+    Minimizes ``½xᵀ(AᵀA)x − xᵀ(Aᵀb)`` subject to ``x ≥ 0``, i.e. ``‖b − Ax‖²``, by checking the
+    KKT conditions of each candidate active set (at most four for two parameters).
+    """
+    G = np.atleast_2d(AtA)
+    h = np.atleast_1d(Atb)
+    n = len(h)
+    zero = np.zeros(n)
+    if n == 1:
+        return np.array([h[0]/G[0,0]]) if G[0,0] > 0 and h[0] > 0 else zero
+
+    # Both parameters free: unconstrained minimizer, optimal if non-negative
+    det = G[0,0]*G[1,1] - G[0,1]*G[1,0]
+    if det > np.finfo(float).eps*G[0,0]*G[1,1]:
+        x = np.array([G[1,1]*h[0] - G[0,1]*h[1], G[0,0]*h[1] - G[1,0]*h[0]])/det
+        if np.all(x >= 0):
+            return x
+
+    # One parameter free, the other at zero: optimal if the gradient of the zero one is non-negative
+    candidates = [zero]
+    for i in range(2):
+        x = zero.copy()
+        if G[i,i] > 0 and h[i] > 0:
+            x[i] = h[i]/G[i,i]
+        j = 1 - i
+        if G[j,i]*x[i] - h[j] >= 0:
+            return x
+        candidates.append(x)
+
+    # Only reached through rounding errors: keep the candidate with the lowest objective
+    objective = lambda x: 0.5*x@G@x - h@x
+    return min(candidates, key=objective)
+# ===========================================================================================
+
+# ===========================================================================================
 def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
     """
     Preparation of linear least-squares 
@@ -194,8 +233,8 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
 
     # Check if the nonlinear and linear problems are constrained
     linearConstrained = (not np.all(np.isinf(lb))) or (not np.all(np.isinf(ub)))
-    # Check for non-negativity constraints on the linear solution
-    nonNegativeOnly = (np.all(lb == 0)) and (np.all(np.isinf(ub)))
+    # Check for lower bounds only on the linear solution (e.g. non-negativity)
+    lowerBoundedOnly = (np.all(np.isfinite(lb))) and (np.all(np.isinf(ub)))
 
     # Use an arbitrary axis
     axis = np.arange(Nlin)
@@ -214,25 +253,34 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
         linSolver = _solve
         parseResult = lambda result: result
 
-    elif linearConstrained and not nonNegativeOnly:
+    elif linearConstrained and not lowerBoundedOnly:
         # Constrained linear LSQ
         linSolver = lambda AtA, Aty: lsq_linear(AtA, Aty, bounds=(lb, ub), method='bvls')
         parseResult = lambda result: result.x
 
-    elif linearConstrained and nonNegativeOnly:
-        # Non-negative linear LSQ
-        if nnlsSolver == 'fnnls':
-            linSolver = lambda AtA, Aty: fnnls(AtA, Aty, tol=tol, maxiter=maxiter)
-        elif nnlsSolver == 'cvx':
-            linSolver = lambda AtA, Aty: cvxnnls(AtA, Aty, tol=tol, maxiter=maxiter)
-        elif nnlsSolver == 'qp':
-            linSolver = lambda AtA, Aty: qpnnls(AtA, Aty)
-        elif nnlsSolver == 'daqp':
-            linSolver = lambda AtA, Aty: daqpnnls(AtA, Aty)
-        elif nnlsSolver == 'scipy':
-            linSolver = lambda AtA, Aty: scipynnls(AtA, Aty)
-        else:
+    elif linearConstrained and lowerBoundedOnly:
+        # Non-negative or lower-bounded linear LSQ
+        if nnlsSolver not in ('daqp','scipy','cvx','qp','fnnls'):
             raise ValueError(f"Unknown nnlsSolver '{nnlsSolver}'. Use 'daqp', 'scipy', 'cvx', 'qp' or 'fnnls'.")
+        if Nlin <= 2:
+            # One or two parameters (e.g. scale and amplitudes of parametric models): exact solution
+            nnls = _smallnnls
+        elif nnlsSolver == 'fnnls':
+            nnls = lambda AtA, Aty: fnnls(AtA, Aty, tol=tol, maxiter=maxiter)
+        elif nnlsSolver == 'cvx':
+            nnls = lambda AtA, Aty: cvxnnls(AtA, Aty, tol=tol, maxiter=maxiter)
+        elif nnlsSolver == 'qp':
+            nnls = lambda AtA, Aty: qpnnls(AtA, Aty)
+        elif nnlsSolver == 'daqp':
+            nnls = lambda AtA, Aty: daqpnnls(AtA, Aty)
+        elif nnlsSolver == 'scipy':
+            nnls = lambda AtA, Aty: scipynnls(AtA, Aty)
+        if np.all(lb == 0):
+            linSolver = nnls
+        else:
+            # Lower bounds lb (e.g. the amplitude floor of fit): with x = lb + z, the problem is
+            # non-negative in z, with the normal equations AtA z = Aty - AtA lb
+            linSolver = lambda AtA, Aty: lb + nnls(AtA, Aty - AtA@lb)
         parseResult = lambda result: result
     
     # Ensure correct formatting and shield against float-point errors

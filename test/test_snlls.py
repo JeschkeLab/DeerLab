@@ -1,3 +1,4 @@
+import importlib.util
 import numpy as np
 from deerlab import dipolarkernel,dd_gauss,snlls,whitegaussnoise
 from deerlab.solvers import SNLLSProblem
@@ -577,4 +578,73 @@ def test_linear_dof_collinear_columns():
 
     assert np.isclose(fit.stats['chi2red'], reduced.stats['chi2red'])
     assert np.isclose(fit.stats['aic'], reduced.stats['aic'])
+# ======================================================================
+
+# ======================================================================
+def _nnls_reference(A, b):
+    from scipy.optimize import nnls
+    return nnls(A, b)[0]
+
+def _small_nnls_cases():
+    rng = np.random.default_rng(seed=1)
+    cases = []
+    for n in [1, 2]:
+        for _ in range(200):
+            A = rng.normal(size=(30, n))
+            b = rng.normal(size=30)
+            cases.append((A, b))
+    # Degenerate: a vanishing column, collinear columns, and b orthogonal to the columns
+    A = rng.normal(size=(30, 2))
+    cases.append((np.column_stack([A[:,0], np.zeros(30)]), rng.normal(size=30)))
+    cases.append((np.column_stack([A[:,0], 2*A[:,0]]), A[:,0]))
+    cases.append((np.column_stack([A[:,0], 2*A[:,0]]), -A[:,0]))
+    cases.append((np.zeros((30, 1)), rng.normal(size=30)))
+    return cases
+
+@pytest.mark.parametrize('case', range(len(_small_nnls_cases())))
+def test_small_nnls_closed_form(case):
+    "Check that the closed-form NNLS for one or two parameters matches the reference solution"
+    from deerlab.solvers import _smallnnls
+    A, b = _small_nnls_cases()[case]
+    x = _smallnnls(A.T@A, A.T@b)
+    xref = _nnls_reference(A, b)
+    assert np.all(x >= 0)
+    # Compare residuals (degenerate cases have several minimizers) and, if unique, the solution
+    assert np.isclose(np.linalg.norm(A@x - b), np.linalg.norm(A@xref - b), rtol=1e-10, atol=1e-12)
+    if np.linalg.matrix_rank(A) == A.shape[1]:
+        assert np.allclose(x, xref, rtol=1e-8, atol=1e-10)
+# ======================================================================
+
+# ======================================================================
+@pytest.mark.parametrize('solver', ['scipy', pytest.param('daqp', marks=pytest.mark.skipif(importlib.util.find_spec('daqp') is None, reason='daqp is not installed')), 'cvx', 'qp', 'fnnls'])
+def test_small_nnls_all_solvers(solver):
+    "Check that fits with two linear parameters give the same result for every NNLS solver"
+    rr = np.linspace(2,6,100)
+    Pmodel = lambda p: np.column_stack([dd_gauss(rr,p[0],0.3), dd_gauss(rr,p[1],0.3)])
+    K = dipolarkernel(t,rr)
+    Amodel = lambda p: K@Pmodel(p)
+    y = Amodel([3,4.5])@np.array([0.6,0.4]) + whitegaussnoise(t,0.01,seed=1)
+    fit = snlls(y, Amodel, par0=[3.2,4.3], lb=[2,2], ub=[6,6], lbl=[0,0], nnlsSolver=solver, uq=False)
+    assert np.allclose(fit.nonlin, [3,4.5], atol=0.05)
+    assert np.allclose(fit.lin, [0.6,0.4], atol=0.05)
+# ======================================================================
+
+# ======================================================================
+@pytest.mark.parametrize('nlin', [2, 4])
+@pytest.mark.parametrize('solver', ['scipy', pytest.param('daqp', marks=pytest.mark.skipif(importlib.util.find_spec('daqp') is None, reason='daqp is not installed')), 'cvx', 'qp', 'fnnls'])
+def test_lower_bounded_linear_solve(solver, nlin):
+    "Check that linear parameters with non-zero lower bounds are solved as shifted NNLS, as by BVLS"
+    from deerlab.solvers import _prepare_linear_lsq
+    from scipy.optimize import lsq_linear
+    rng = np.random.default_rng(seed=1)
+    A = rng.normal(size=(30, nlin))
+    b = A@rng.normal(size=nlin) + 0.1*rng.normal(size=30)
+    lb = np.full(nlin, 0.2)
+    ub = np.full(nlin, np.inf)
+    _, _, linSolver, parseResult, validateResult, _ = _prepare_linear_lsq(A, lb, ub, False, None, 1e-15, 5000, solver)
+    x = validateResult(parseResult(linSolver(A.T@A, A.T@b)))
+    xref = lsq_linear(A, b, bounds=(lb, ub), method='bvls').x
+    assert np.all(x >= lb)
+    assert np.any(np.isclose(xref, lb))
+    assert np.allclose(x, xref, atol=1e-6)
 # ======================================================================
