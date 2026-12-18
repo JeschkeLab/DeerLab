@@ -973,13 +973,16 @@ def test_amplitude_floor_warning():
 
 # ======================================================================
 def test_amplitude_floor_inverted_data():
-    "Check that data without a positive scale get no amplitude floor and no warning about it"
+    "Check that data without a positive scale get no amplitude floor, and no warnings"
     t, r, experiment, _, V = _bimodal_long_trace()
     Vmodel = dipolarmodel(t, r, Pmodel=dd_gauss2, experiment=experiment)
     with warnings.catch_warnings():
         warnings.filterwarnings('error', message='The amplitude')
+        warnings.filterwarnings('error', category=RuntimeWarning)
         result = fit(Vmodel, -V)
     assert result.amp1 >= 0 and result.amp2 >= 0
+    # R² is undefined for the constant fit
+    assert np.isnan(result.stats['R2'])
 # ======================================================================
 
 # ======================================================================
