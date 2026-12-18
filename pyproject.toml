@@ -41,14 +41,12 @@ classifiers = [
 ]
 dependencies = [
     "numpy>=2.0",
-    "cvxopt>=1.0.0",
     "scipy>=1.11",
     "joblib>=1.5",
     "dill>=0.3.0",
     "tqdm>=4.51.0",
     "matplotlib>=3.6.0",
     "numexpr>=2.7.3",
-    "quadprog>=0.1.11",
     "h5py>=3.16",
     "threadpoolctl>=3.8",
 ]
@@ -59,13 +57,20 @@ Documentation = "https://jeschkelab.github.io/DeerLab/"
 Source = "https://github.com/JeschkeLab/DeerLab"
 Issues = "https://github.com/JeschkeLab/DeerLab/issues"
 
+# Installed with pip e.g. pip install deerlab[daqp]
+[project.optional-dependencies]
+qp = ["quadprog>=0.1.11"]
+cvxopt = ["cvxopt>=1.0.0"]
+daqp = ["daqp>=0.12"]
+all-solvers = ["deerlab[qp,cvxopt,daqp]"]
+
 # Development-only dependencies (PEP 735), not published with the package.
 # Install with e.g. `pip install -e . --group test` (requires pip >= 25.1).
 [dependency-groups]
 test = [
     "pytest>=6.2.2",
     "pytest-benchmark>=5.0",
-    "daqp>=0.12",
+    {include-group = "all_solvers"},
 ]
 docs = [
     "furo",
