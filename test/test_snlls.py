@@ -488,8 +488,9 @@ def test_linear_dof_collinear_columns():
 
     rng = np.random.default_rng(1)
     A = rng.normal(size=(50,3))
-    # Fourth column equal to the first one up to rounding
-    Acol = np.column_stack([A, A[:,0]*(1+1e-12)])
+    # Fourth column equal to the first one up to 1e-8: singular in the normal equations,
+    # where the 1e-8 difference is squared to below the machine precision
+    Acol = np.column_stack([A, A[:,0]*(1+1e-8)])
     y = A@np.array([1,2,3]) + whitegaussnoise(np.arange(50),0.1,seed=1)
 
     fit = snlls(y, Acol, reg=False, noiselvl=0.1)
