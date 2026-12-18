@@ -450,12 +450,15 @@ def test_fit_without_uq(V1path):
 
 # ======================================================================
 def test_fit_jacobian_choice(V1path): 
-    "Check that fits of non-parametric models use the variable-projection Jacobian, and of parametric ones finite differences"
+    "Check that fits use the variable-projection Jacobian, unless several amplitudes of a parametric model can reach zero"
     from deerlab.fit import _prepare_fit
     nonparametric = dipolarmodel(t,r,Bmodel=bg_hom3d,npathways=1)
     parametric = dipolarmodel(t,r,dd_gauss2,bg_hom3d,npathways=1)
     assert _prepare_fit(nonparametric,V1path).problem._jacobian == 'varpro'
-    assert _prepare_fit(parametric,V1path).problem._jacobian == '2-point'
+    # Amplitudes held above the floor
+    assert _prepare_fit(parametric,V1path).problem._jacobian == 'varpro'
+    # No floor with regularization: the amplitudes can reach zero
+    assert _prepare_fit(parametric,V1path,reg=True).problem._jacobian == '2-point'
 # ======================================================================
 
 # ======================================================================

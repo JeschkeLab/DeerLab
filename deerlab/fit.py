@@ -539,14 +539,17 @@ def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None
         else:
             floored[:] = False
 
-    # Non-parametric models use the exact variable-projection Jacobian. Parametric models use finite
-    # differences of the residuals: when an amplitude of a component (e.g. of a two-Gaussian distribution)
-    # reaches its bound, the exact Jacobian of that component's non-linear parameters is zero, and the
-    # fit cannot switch it back on.
+    # Fits use the exact variable-projection Jacobian, except if several amplitudes of a parametric model
+    # can reach zero (e.g. both Gaussians of dd_gauss2, with regularization): a component with zero amplitude
+    # has an exact Jacobian of zero for its non-linear parameters (e.g. its mean and width), and the fit could
+    # not switch it back on. Finite differences of the residuals, which re-solve the linear problem, are used
+    # then. A component held at the amplitude floor above still has a non-zero Jacobian.
+    switchable = (lbl==0) & ~frozenl.astype(bool)
+    jacobian = '2-point' if not nonparametric and np.sum(switchable)>=2 else 'varpro'
     problem = SNLLSProblem(y, Amodel_fcn, par0, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights,
                            subsets=ysubsets, lin_frozen=linfrozen, nonlin_frozen=nonlinfrozen,
                            regparam=regparam, reg=reg, regparamrange=regparamrange, noiselvl=noiselvl,
-                           jacobian='varpro' if nonparametric else '2-point', **kwargs)
+                           jacobian=jacobian, **kwargs)
     # Settings of the solves (changed for the bootstrap samples and the profile points)
     solve_settings = {'uq': 'full' if uq else 'none', 'state': None}
     def fitfcn(y,penweights):
