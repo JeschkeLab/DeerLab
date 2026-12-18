@@ -129,16 +129,17 @@ def profile_analysis(model,y, *args, parameters='all', grids=None, samples=50, n
         "Profile objective at the grid points of a chain, starting from the fitted values"
         grid = profile_grids[parameter]
         nonlin_frozen = setup.nonlinfrozen.copy()
-        state = setup.state
+        par0 = setup.from_fit['par0']
         costs = []
         for index in indices:
             # Freeze the profiled parameter at the grid value and optimize the rest
             nonlin_frozen[setup.layout[parameter]] = grid[index]
-            setup.solve_settings.update(state=state, nonlin_frozen=nonlin_frozen, uq=uq)
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                fitresult_ = setup.fitfcn(setup.y)
-            state = fitresult_._state
+                fitresult_ = setup.fitfcn(setup.y, par0=par0, nonlin_frozen=nonlin_frozen.copy(),
+                                          reg=setup.from_fit['reg'], uq=uq)
+            # The next grid point starts from this solution
+            par0 = fitresult_.nonlin
             costs.append(fitresult_.cost)
         return costs
 

@@ -1,7 +1,6 @@
 import importlib.util
 import numpy as np
 from deerlab import dipolarkernel,dd_gauss,snlls,whitegaussnoise
-from deerlab.solvers import SNLLSProblem
 from deerlab.utils import skip_on, assert_docstring
 import pytest
 
@@ -365,121 +364,41 @@ def _assert_same_fit(fit1, fit2):
 # ======================================================================
 
 # ======================================================================
-def test_SNLLSProblem_solve_matches_snlls(mock_data,mock_Amodel):
-    "Check that solving a set-up problem gives the same result as snlls"
+def test_uq_levels(mock_data,mock_Amodel):
+    "Check the uncertainty quantification levels"
+    fit = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,uq=False)
+    assert fit.paramUncert.type=='void' and fit.modelUncert.type=='void'
     fit = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
-    result, state = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl).solve()
-    _assert_same_fit(result, fit)
-    assert np.array_equal(state.nonlin, fit.nonlin) and np.array_equal(state.lin, fit.lin)
-    assert state.regparam==fit.regparam
+    assert fit.paramUncert.type=='moment' and fit.modelUncert.type=='void'
+    fit = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,modeluq=True)
+    assert fit.paramUncert.type=='moment' and fit.modelUncert.type=='moment'
 # ======================================================================
 
 # ======================================================================
-def test_SNLLSProblem_repeated_solves(mock_data,mock_Amodel):
-    "Check that repeated solves of the same problem do not affect each other"
-    problem = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
-    result1, _ = problem.solve()
-    problem.solve(mock_data[::-1].copy())
-    result2, _ = problem.solve()
-    _assert_same_fit(result1, result2)
-# ======================================================================
-
-# ======================================================================
-def test_SNLLSProblem_new_data(mock_data,mock_Amodel):
-    "Check that a set-up problem fits new data like snlls, including the noise level estimate"
-    ynew = mock_data + whitegaussnoise(t,0.01,seed=2)
-    fit = snlls(ynew,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
-    result, _ = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl).solve(ynew)
-    _assert_same_fit(result, fit)
-# ======================================================================
-
-# ======================================================================
-def test_SNLLSProblem_state_warm_start(mock_data,mock_Amodel):
-    "Check that a solve started from a state starts at its non-linear parameters"
-    problem = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
-    _, state = problem.solve(uq='none')
-    ynew = mock_data + whitegaussnoise(t,0.01,seed=2)
-    result, _ = problem.solve(ynew, state=state)
-    fit = snlls(ynew,mock_Amodel,state.nonlin,lb,ub,lbl,ubl)
-    _assert_same_fit(result, fit)
-# ======================================================================
-
-# ======================================================================
-def test_SNLLSProblem_frozen_and_penalty_per_solve(mock_data,mock_Amodel):
-    "Check that frozen non-linear parameters and penalties can be set per solve"
-    problem = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
-    frozen = np.array([0.25])
-    result, _ = problem.solve(nonlin_frozen=frozen)
-    _assert_same_fit(result, snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,nonlin_frozen=frozen))
-    penalty = lambda pnonlin, plin: 1e-3*np.diff(plin)
-    result, _ = problem.solve(extrapenalty=penalty)
-    _assert_same_fit(result, snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,extrapenalty=penalty))
-    # The set-up is unchanged
-    result, _ = problem.solve()
-    _assert_same_fit(result, snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl))
-# ======================================================================
-
-# ======================================================================
-def test_SNLLSProblem_uq_levels(mock_data,mock_Amodel):
-    "Check the uncertainty quantification levels of a solve"
-    problem = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
-    result, _ = problem.solve(uq='none')
-    assert result.paramUncert.type=='void' and result.modelUncert.type=='void'
-    result, _ = problem.solve(uq='param')
-    assert result.paramUncert.type=='moment' and result.modelUncert.type=='void'
-    result, _ = problem.solve(uq='full')
-    assert result.paramUncert.type=='moment' and result.modelUncert.type=='moment'
-    with pytest.raises(ValueError):
-        problem.solve(uq=True)
-# ======================================================================
-
-# ======================================================================
-def test_SNLLSProblem_complex(complex_mock_data,complex_mock_Amodel):
-    "Check that a set-up complex-valued problem gives the same result as snlls"
-    fit = snlls(complex_mock_data,complex_mock_Amodel,comp_par0,comp_lb,comp_ub)
-    result, _ = SNLLSProblem(complex_mock_data,complex_mock_Amodel,comp_par0,comp_lb,comp_ub).solve(complex_mock_data.copy())
-    _assert_same_fit(result, fit)
-# ======================================================================
-
-# ======================================================================
-def test_SNLLSProblem_varpro_jacobian(mock_data,mock_Amodel):
+def test_varpro_jacobian(mock_data,mock_Amodel):
     "Check that the variable-projection Jacobian gives the same fit as finite differences"
-    result_fd, _ = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl).solve()
-    result_vp, _ = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,jacobian='varpro').solve()
-    assert np.allclose(result_vp.nonlin,result_fd.nonlin,rtol=1e-3)
-    assert np.allclose(result_vp.model,result_fd.model,atol=1e-3)
-    assert abs(np.log10(result_vp.regparam/result_fd.regparam)) < 0.05
+    fit_fd = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
+    fit_vp = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,jacobian='varpro')
+    assert np.allclose(fit_vp.nonlin,fit_fd.nonlin,rtol=1e-3)
+    assert np.allclose(fit_vp.model,fit_fd.model,atol=1e-3)
+    assert abs(np.log10(fit_vp.regparam/fit_fd.regparam)) < 0.05
 # ======================================================================
 
 # ======================================================================
-def test_SNLLSProblem_varpro_jacobian_with_penalty(mock_data,mock_Amodel):
+def test_varpro_jacobian_with_penalty(mock_data,mock_Amodel):
     "Check that finite differences are used with custom penalties, also when the variable-projection Jacobian is requested"
     penalty = lambda pnonlin, plin: 1e-3*np.diff(plin)
-    result_fd, _ = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,extrapenalty=penalty).solve()
-    result_vp, _ = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,extrapenalty=penalty,jacobian='varpro').solve()
-    _assert_same_fit(result_vp, result_fd)
+    fit_fd = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,extrapenalty=penalty)
+    fit_vp = snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,extrapenalty=penalty,jacobian='varpro')
+    for key in ['nonlin','lin','model','cost','regparam','residuals']:
+        assert np.array_equal(np.asarray(fit_vp[key]), np.asarray(fit_fd[key])), key
 # ======================================================================
 
 # ======================================================================
-def test_SNLLSProblem_invalid_jacobian(mock_data,mock_Amodel):
+def test_invalid_jacobian(mock_data,mock_Amodel):
     "Check that an unknown Jacobian is rejected"
     with pytest.raises(ValueError):
-        SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,jacobian='exact')
-# ======================================================================
-
-# ======================================================================
-def test_SNLLSProblem_wrong_data(mock_data,mock_Amodel,complex_mock_data,complex_mock_Amodel):
-    "Check that data with a different layout than the set-up is rejected"
-    problem = SNLLSProblem(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl)
-    with pytest.raises(RuntimeError):
-        problem.solve(mock_data[:-1])
-    with pytest.raises(TypeError):
-        problem.solve(mock_data+0j)
-    problem = SNLLSProblem(complex_mock_data,complex_mock_Amodel,comp_par0,comp_lb,comp_ub)
-    with pytest.raises(TypeError):
-        problem.solve(complex_mock_data.real)
-# ======================================================================
-
+        snlls(mock_data,mock_Amodel,nlpar0,lb,ub,lbl,ubl,jacobian='exact')
 # ======================================================================
 def test_model_uncertainty_invariant_to_linear_units():
     "Check that the model uncertainty does not depend on the units of the linear parameters"
@@ -664,8 +583,7 @@ def test_varpro_jacobian_no_free_linear(monkeypatch):
         assert np.size(M) > 0
         return solve(M, b)
     monkeypatch.setattr(solvers, '_solve', checked_solve)
-    problem = SNLLSProblem(y,Amodel,[0.5],[0],[1],lbl=np.zeros(len(r)),ubl=ubl,reg=False,jacobian='varpro')
-    fit_vp, _ = problem.solve(uq='none')
+    fit_vp = snlls(y,Amodel,[0.5],[0],[1],lbl=np.zeros(len(r)),ubl=ubl,reg=False,jacobian='varpro',uq=False)
     assert np.all(fit_vp.lin == ubl)
     assert np.isclose(fit_vp.nonlin[0], fit_fd.nonlin[0], atol=1e-6)
 # ======================================================================

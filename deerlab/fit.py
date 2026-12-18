@@ -1,6 +1,6 @@
 import warnings
 import numpy as np
-from deerlab.solvers import snlls, SNLLSProblem
+from deerlab.solvers import snlls
 from deerlab.fitresult import FitResult
 from deerlab.utils import formatted_table, parse_multidatasets
 from deerlab.bootstrap_analysis import bootstrap_analysis
@@ -430,8 +430,9 @@ def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None
     (Private function)
 
     Set up the fit of a model to the dataset(s), see ``fit`` for the arguments. Returns a namespace
-    with the set-up, in particular ``fitfcn(y)``, which fits the dataset(s) ``y`` (including the
-    penalty-weight search) with the solve settings in ``solve_settings``.
+    with the set-up, in particular ``fitfcn(y, **settings)``, which fits the dataset(s) ``y`` (including
+    the penalty-weight search). The settings (``par0``, ``nonlin_frozen``, ``reg``, ``uq``) override
+    those of the fit, e.g. for the bootstrap samples and the profile points.
     """
     # Set by fit itself (custom penalties are passed with `penalties`)
     for key in ('extrapenalty','jacobian'):
@@ -525,9 +526,7 @@ def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None
     if isinstance(reg,str) and reg=='auto' and not nonparametric and not requested:
         reg = False
 
-    # Set up the SNLLS problem once: the fit, the weight search, the bootstrap and the profiles
-    # all solve it. reg='auto' is thus decided once, at the start values.
-    uq = kwargs.pop('uq', True)
+    uq = 'full' if kwargs.pop('uq', True) else 'none'
     Amodel_fcn = lambda param: model._fcn(constants,param)
 
     # Keep every component of a parametric model present during the fit (e.g. both Gaussians of dd_gauss2).
@@ -548,27 +547,27 @@ def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None
     # at zero amplitude has a zero Jacobian for its shape and could not switch back on.
     switchable = (lbl==0) & ~frozenl.astype(bool)
     jacobian = '2-point' if not nonparametric and np.sum(switchable)>=2 else 'varpro'
-    problem = SNLLSProblem(y, Amodel_fcn, par0, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights,
-                           subsets=ysubsets, lin_frozen=linfrozen, nonlin_frozen=nonlinfrozen,
-                           regparam=regparam, reg=reg, regparamrange=regparamrange, noiselvl=noiselvl,
-                           jacobian=jacobian, **kwargs)
-    # Settings of the solves (changed for the bootstrap samples and the profile points)
-    solve_settings = {'uq': 'full' if uq else 'none', 'state': None}
-    def fitfcn(y,penweights):
-        result, state = problem.solve(y, extrapenalty=extrapenalties(penweights), **solve_settings)
-        # Keep the penalty weights and the solver state of this fit
+    def solve(y, penweights, par0=par0, nonlin_frozen=nonlinfrozen, reg=reg, uq=uq):
+        "SNLLS fit of the dataset(s) y with the given penalty weights"
+        result = snlls(y, Amodel_fcn, par0, lb=lb, ub=ub, lbl=lbl, ubl=ubl, mask=mask, weights=weights,
+                       subsets=ysubsets, lin_frozen=linfrozen, nonlin_frozen=nonlin_frozen,
+                       regparam=regparam, reg=reg, regparamrange=regparamrange, noiselvl=noiselvl,
+                       extrapenalty=extrapenalties(penweights), uq=uq!='none', modeluq=uq=='full',
+                       jacobian=jacobian, **kwargs)
+        # Keep the penalty weights of this fit
         result._penweights = penweights
-        result._state = state
         return result
 
-    # Outer optimization of the penalty weights. All its fits start from par0: warm starts
-    # are 2-7 times faster but shift the selected weight.
-    fitfcn = _outerOptimization(fitfcn,penalties,sigmas)
+    def fitfcn(y, **settings):
+        "Fit of the dataset(s) y, including the penalty-weight search, with settings overriding those of solve"
+        # All fits of the weight search start from the same values: warm starts
+        # are 2-7 times faster but shift the selected weight.
+        return _outerOptimization(lambda y_, penweights: solve(y_, penweights, **settings), penalties, sigmas)(y)
 
-    return SimpleNamespace(model=model, y=y, ysplit=ysplit, noiselvl=noiselvl, penalties=penalties, problem=problem,
-                           fitfcn=fitfcn, solve_settings=solve_settings, layout=layout, param_idx=param_idx,
-                           nonlinfrozen=nonlinfrozen, normalization=normalization, normfactor_keys=normfactor_keys,
-                           lbl=lbl, floored=floored, verbose_given='verbose' in kwargs, state=None)
+    return SimpleNamespace(model=model, y=y, ysplit=ysplit, noiselvl=noiselvl, penalties=penalties, fitfcn=fitfcn,
+                           jacobian=jacobian, layout=layout, param_idx=param_idx, nonlinfrozen=nonlinfrozen,
+                           normalization=normalization, normfactor_keys=normfactor_keys, lbl=lbl, floored=floored,
+                           verbose_given='verbose' in kwargs, from_fit=None)
 #==============================================================================================
 
 #==============================================================================================
@@ -577,15 +576,17 @@ def _run_fit(setup, bootstrap=0, bootcores=1):
     (Private function)
 
     Run a fit set up by ``_prepare_fit``, followed by a bootstrap analysis if ``bootstrap>0``, and
-    return its ``FitResult``. Stores the solver state at the solution in ``setup.state``.
+    return its ``FitResult``. Stores the settings of fits that start from it in ``setup.from_fit``.
     """
     model, y, ysplit, noiselvl = setup.model, setup.y, setup.ysplit, setup.noiselvl
-    penalties, fitfcn, solve_settings = setup.penalties, setup.fitfcn, setup.solve_settings
+    penalties, fitfcn = setup.penalties, setup.fitfcn
     param_idx, normalization, normfactor_keys = setup.param_idx, setup.normalization, setup.normfactor_keys
 
     # Run the fitting algorithm
     fitresults = fitfcn(y)
-    setup.state = fitresults._state
+    # Fits of bootstrap samples and profile points start from the fitted values (fewer iterations) and keep
+    # the regularization decision of this fit (with reg='auto', made from the condition number at par0)
+    setup.from_fit = dict(par0=fitresults.nonlin, reg=bool(fitresults.regparam))
     # An amplitude that ends at its lower bound marks a component the data do not support
     if np.any(setup.floored):
         linkeys = [key for key in model._order() if np.all(model._params[key].linear)]
@@ -598,12 +599,10 @@ def _run_fit(setup, bootstrap=0, bootcores=1):
 
     # If requested, perform a bootstrap analysis
     if bootstrap>0:
-        # Start the fits of the resampled datasets from the fitted values
-        solve_settings['state'] = fitresults._state
-        # Only the fitted parameters and models are used
-        solve_settings['uq'] = _sample_uq(penalties)
+        # Only the fitted parameters and models of the samples are used
+        settings = dict(setup.from_fit, uq=_sample_uq(penalties))
         def bootstrap_fcn(ysim):
-            fit = fitfcn(np.concatenate(ysim))
+            fit = fitfcn(np.concatenate(ysim), **settings)
             if not isinstance(fit.model,list): fit.model = [fit.model]
             return (fit.param,*fit.model)
         # Bootstrapped uncertainty quantification

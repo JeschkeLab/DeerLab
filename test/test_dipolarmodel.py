@@ -455,11 +455,11 @@ def test_fit_jacobian_choice(V1path):
     from deerlab.fit import _prepare_fit
     nonparametric = dipolarmodel(t,r,Bmodel=bg_hom3d,npathways=1)
     parametric = dipolarmodel(t,r,dd_gauss2,bg_hom3d,npathways=1)
-    assert _prepare_fit(nonparametric,V1path).problem._jacobian == 'varpro'
+    assert _prepare_fit(nonparametric,V1path).jacobian == 'varpro'
     # Amplitudes held above the floor
-    assert _prepare_fit(parametric,V1path).problem._jacobian == 'varpro'
+    assert _prepare_fit(parametric,V1path).jacobian == 'varpro'
     # No floor with regularization: the amplitudes can reach zero
-    assert _prepare_fit(parametric,V1path,reg=True).problem._jacobian == '2-point'
+    assert _prepare_fit(parametric,V1path,reg=True).jacobian == '2-point'
 # ======================================================================
 
 # ======================================================================
