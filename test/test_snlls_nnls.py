@@ -146,3 +146,18 @@ def test_zero_column(solver, seed):
     assert x[2] == 0
     assert np.allclose(x[keep], reference(A[:, keep].T@A[:, keep], A[:, keep].T@b), atol=1e-8)
 # ======================================================================
+
+# ======================================================================
+def test_scipy_iteration_limit_without_quadprog(monkeypatch):
+    "Check that scipynnls solves the problem without quadprog if its iteration limit is reached"
+    rng = np.random.default_rng(0)
+    A = rng.normal(size=(30, 8))
+    b = rng.normal(size=30)
+    xref = reference(A.T@A, A.T@b)
+    def nnls_limit(*args, **kwargs):
+        raise RuntimeError('Maximum number of iterations reached.')
+    monkeypatch.setattr(solvers, 'nnls', nnls_limit)
+    monkeypatch.setattr(solvers, 'solve_qp', None)
+    x = scipynnls(A.T@A, A.T@b)
+    assert np.allclose(x, xref, atol=1e-8)
+# ======================================================================

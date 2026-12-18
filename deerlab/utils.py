@@ -1041,7 +1041,7 @@ def _config():
 
     # NNLS backendss
     nnls_backends ={}
-    for nnls_backend in ['numpy','scipy','cvxopt','quadprog']:
+    for nnls_backend in ['numpy','scipy','cvxopt','quadprog','daqp']:
         print(f'Testing backend: {nnls_backend}')
         state = importlib.util.find_spec(nnls_backend) is not None
         if state:

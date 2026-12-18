@@ -57,7 +57,8 @@ Documentation = "https://jeschkelab.github.io/DeerLab/"
 Source = "https://github.com/JeschkeLab/DeerLab"
 Issues = "https://github.com/JeschkeLab/DeerLab/issues"
 
-# Installed with pip e.g. pip install deerlab[daqp]
+# Optional NNLS solvers, installed e.g. with pip install "deerlab[all-solvers]".
+# Without them, fits use the scipy solver.
 [project.optional-dependencies]
 qp = ["quadprog>=0.1.11"]
 cvxopt = ["cvxopt>=1.0.0"]
@@ -70,7 +71,10 @@ all-solvers = ["deerlab[qp,cvxopt,daqp]"]
 test = [
     "pytest>=6.2.2",
     "pytest-benchmark>=5.0",
-    {include-group = "all_solvers"},
+    # The optional solvers (the all-solvers extra above), so that their tests run
+    "quadprog>=0.1.11",
+    "cvxopt>=1.0.0",
+    "daqp>=0.12",
 ]
 docs = [
     "furo",

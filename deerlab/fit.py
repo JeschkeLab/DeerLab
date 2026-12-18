@@ -364,11 +364,11 @@ def fit(model_, y, *constants, par0=None, penalties=None, bootstrap=0, noiselvl=
 
         * ``'scipy'`` - Lawson–Hanson solver of ``scipy.optimize.nnls`` (see :func:`scipynnls`).
         * ``'daqp'`` - Dual active-set solver of the optional ``daqp`` package (see :func:`daqpnnls`).
-        * ``'qp'`` - Goldfarb–Idnani dual solver of the ``quadprog`` package.
-        * ``'cvx'`` - Interior-point solver of the ``cvxopt`` package (see :func:`cvxnnls`).
+        * ``'qp'`` - Goldfarb–Idnani dual solver of the optional ``quadprog`` package.
+        * ``'cvx'`` - Interior-point solver of the optional ``cvxopt`` package (see :func:`cvxnnls`).
         * ``'fnnls'`` - Fast NNLS algorithm (see :func:`fnnls`).
         
-        The default is ``'scipy'``.
+        The default is ``'scipy'``. The optional packages are installed with ``pip install "deerlab[all-solvers]"``.
 
     snlls_keyargs_docstrings
 

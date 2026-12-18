@@ -1497,7 +1497,8 @@ def scipynnls(AtA, Atb):
     `A^TA = R^TR` (Cholesky) and `d = R^{-T} A^Tb`, which has the same objective up to a
     constant. This is solved with ``scipy.optimize.nnls`` (Lawson–Hanson active-set
     algorithm [1]_). Parameters with a zero column of `A` are set to zero. If the iteration
-    limit is reached, the problem is solved with quadprog instead.
+    limit is reached, the problem is solved with SciPy's bounded-variable least-squares
+    solver instead.
 
     Parameters
     ----------
@@ -1542,7 +1543,7 @@ def scipynnls(AtA, Atb):
     try:
         z = nnls(R, d, maxiter=10*len(h))[0]
     except RuntimeError:
-        # Iteration limit reached (very rare)
-        return qpnnls(AtA, Atb)
+        # Iteration limit reached (very rare): same problem with SciPy's BVLS solver
+        z = lsq_linear(R, d, bounds=(0, np.inf), method='bvls').x
     return s*z
 #=====================================================================================
