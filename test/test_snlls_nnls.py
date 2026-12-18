@@ -116,6 +116,9 @@ def test_unknown_solver():
     K = dipolarkernel(t, np.linspace(2, 5, 50))
     with pytest.raises(ValueError, match='nnlsSolver'):
         snlls(K@np.ones(50), K, lbl=np.zeros(50), nnlsSolver='foo')
+    # Also for unconstrained linear parameters, which use no NNLS solver
+    with pytest.raises(ValueError, match='nnlsSolver'):
+        snlls(K@np.ones(50), K, nnlsSolver='foo')
 # ======================================================================
 
 # ======================================================================
@@ -127,4 +130,19 @@ def test_default_solver():
     default = snlls(y, K, lbl=np.zeros(50), regparam=0.1, uq=False)
     explicit = snlls(y, K, lbl=np.zeros(50), regparam=0.1, uq=False, nnlsSolver='scipy')
     assert np.array_equal(default.param, explicit.param)
+# ======================================================================
+
+# ======================================================================
+@pytest.mark.parametrize('solver', nnls_solvers)
+@pytest.mark.parametrize('seed', range(5))
+def test_zero_column(solver, seed):
+    "Check that a zero column of the design matrix gives a zero parameter and the optimum of the others"
+    rng = np.random.default_rng(seed)
+    A = rng.normal(size=(30, 6))
+    A[:, 2] = 0
+    b = rng.normal(size=30)
+    x = solver(A.T@A, A.T@b)
+    keep = np.arange(6) != 2
+    assert x[2] == 0
+    assert np.allclose(x[keep], reference(A[:, keep].T@A[:, keep], A[:, keep].T@b), atol=1e-8)
 # ======================================================================

@@ -648,3 +648,32 @@ def test_lower_bounded_linear_solve(solver, nlin):
     assert np.any(np.isclose(xref, lb))
     assert np.allclose(x, xref, atol=1e-6)
 # ======================================================================
+
+# ======================================================================
+def test_varpro_jacobian_no_free_linear(monkeypatch):
+    "Check the variable-projection Jacobian when all linear parameters are at a bound"
+    import deerlab.solvers as solvers
+    Amodel = lambda lam: dipolarkernel(t,r,mod=lam)
+    y = Amodel(0.3)@dd_gauss(r,3,0.2) + whitegaussnoise(t,0.01,seed=1)
+    # The upper bound is far below the distribution: all linear parameters end at it
+    ubl = np.full(len(r),1e-3)
+    fit_fd = snlls(y,Amodel,[0.5],[0],[1],lbl=np.zeros(len(r)),ubl=ubl,reg=False,uq=False)
+    # No linear solve without free parameters (LAPACK rejects empty matrices)
+    solve = solvers._solve
+    def checked_solve(M, b):
+        assert np.size(M) > 0
+        return solve(M, b)
+    monkeypatch.setattr(solvers, '_solve', checked_solve)
+    problem = SNLLSProblem(y,Amodel,[0.5],[0],[1],lbl=np.zeros(len(r)),ubl=ubl,reg=False,jacobian='varpro')
+    fit_vp, _ = problem.solve(uq='none')
+    assert np.all(fit_vp.lin == ubl)
+    assert np.isclose(fit_vp.nonlin[0], fit_fd.nonlin[0], atol=1e-6)
+# ======================================================================
+
+# ======================================================================
+def test_multistart_linear_parameters_at_solution(mock_data, mock_Amodel):
+    "Check that with multistart, the linear parameters and residuals are those at the returned solution"
+    fit = snlls(mock_data, mock_Amodel, [0.1], [0], [1], lbl=np.zeros(len(r)), multistart=3, weights=1, uq=False)
+    N = len(mock_data)
+    assert np.allclose(fit.residuals[:N], mock_Amodel(fit.nonlin[0])@fit.lin - mock_data, rtol=0, atol=1e-12)
+# ======================================================================

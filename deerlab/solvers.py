@@ -211,6 +211,13 @@ def _smallnnls(AtA, Atb):
     return min(candidates, key=objective)
 # ===========================================================================================
 
+# Names of the NNLS solvers (nnlsSolver)
+_NNLS_SOLVERS = ('daqp','scipy','cvx','qp','fnnls')
+
+def _check_nnls_solver(nnlsSolver):
+    if nnlsSolver not in _NNLS_SOLVERS:
+        raise ValueError(f"Unknown nnlsSolver '{nnlsSolver}'. Use 'daqp', 'scipy', 'cvx', 'qp' or 'fnnls'.")
+
 # ===========================================================================================
 def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
     """
@@ -260,8 +267,7 @@ def _prepare_linear_lsq(A,lb,ub,reg,L,tol,maxiter,nnlsSolver):
 
     elif linearConstrained and lowerBoundedOnly:
         # Non-negative or lower-bounded linear LSQ
-        if nnlsSolver not in ('daqp','scipy','cvx','qp','fnnls'):
-            raise ValueError(f"Unknown nnlsSolver '{nnlsSolver}'. Use 'daqp', 'scipy', 'cvx', 'qp' or 'fnnls'.")
+        _check_nnls_solver(nnlsSolver)
         if Nlin <= 2:
             # One or two parameters (e.g. scale and amplitudes of parametric models): exact solution
             nnls = _smallnnls
@@ -676,6 +682,7 @@ class SNLLSProblem:
 
         # Ensure that all arrays are numpy.nparray
         par0 = np.atleast_1d(par0)
+        _check_nnls_solver(nnlsSolver)
 
         # Settings to parse the datasets passed to solve()
         self._data_settings = dict(weights=weights, noiselvl=noiselvl, masks=mask, subsets=subsets)
@@ -1051,9 +1058,6 @@ class SNLLSProblem:
                 ResidualsFcn(p)
             A, x = A_prev, xfit
             res = (weights*(A@x - y))[mask]
-            if Nlin_notfrozen==0:
-                # All linear parameters frozen: r(p) = W(A(p)x - y) with constant x
-                return Jacobian(lambda p_: (weights*(Amodel(p_)@x))[mask], p, lb_red, ub_red, f0=(weights*(A@x))[mask])
 
             # Free linear parameters: not frozen and not at a bound (with a tolerance for the
             # ~1e-12 that interior-point solvers leave at the bound)
@@ -1061,6 +1065,12 @@ class SNLLSProblem:
             tol = 1e-8*np.max(np.abs(xred)) if np.any(xred!=0) else 0
             free = (xred > lbl[~lin_frozen] + tol) & (xred < ubl[~lin_frozen] - tol)
             nfree = np.sum(free)
+            if nfree==0:
+                # No free linear parameters (frozen or at a bound): r(p) = W(A(p)x - y) with constant x
+                J = Jacobian(lambda p_: (weights*(Amodel(p_)@x))[mask], p, lb_red, ub_red, f0=(weights*(A@x))[mask])
+                if includeRegularization:
+                    J = np.concatenate((J, np.zeros((np.shape(L)[0],len(p)))))
+                return J
             WA = lambda A_: (weights[:,np.newaxis]*A_)[mask]
             Aw = WA(A[:,~lin_frozen])[:,free]
 
@@ -1130,7 +1140,7 @@ class SNLLSProblem:
             jacobian = JacobianFcn if self._jacobian=='varpro' and not includeExtrapenalty else '2-point'
 
             # Pre-allocate containers for multi-start run
-            fvals, nonlinfits, linfits, sols = [],[],[],[]
+            fvals, nonlinfits, alphas, sols = [],[],[],[]
 
             # Multi-start global optimization
             for par0 in multiStartPar0:
@@ -1138,14 +1148,14 @@ class SNLLSProblem:
                 # Run the non-linear solver
                 sol = least_squares(ResidualsFcn, par0, jac=jacobian, bounds=(lb_red, ub_red), max_nfev=int(self._max_nfev), xtol=self._xtol, ftol=self._ftol, verbose=verbose)
                 nonlinfits.append(sol.x)
-                linfits.append(xfit)
+                alphas.append(regparam_prev)
                 fvals.append(2*sol.cost) # least_squares uses 0.5*sum(residual**2)
                 sols.append(sol)
 
             # Find global minimum from multiple runs
             globmin = np.argmin(fvals)
-            linfit = linfits[globmin]
             nonlinfit = nonlinfits[globmin]
+            regparam_prev = alphas[globmin]
             fvals = np.min(fvals)
 
         # Insert frozen parameters back into the nonlinear parameter vector
@@ -1156,6 +1166,8 @@ class SNLLSProblem:
         # Compute the fit residual
         _ResidualsFcn = lambda nonlinfit: ResidualsFcn(_unfrozen_subset_inv(nonlinfit,nonlin_frozen))
         res = _ResidualsFcn(nonlinfit)
+        # Linear parameters at the solution (the optimizer's last evaluation can be elsewhere)
+        linfit = xfit
         fvals = np.sum(res**2)/len(res)
         # Effective number of linear parameters at the solution
         Ndof_lin = linear_dof(A_prev,alpha)
@@ -1657,7 +1669,8 @@ def scipynnls(AtA, Atb):
     problem is rewritten as the equivalent NNLS problem `\min \Vert Rx - d \Vert^2` with
     `A^TA = R^TR` (Cholesky) and `d = R^{-T} A^Tb`, which has the same objective up to a
     constant. This is solved with ``scipy.optimize.nnls`` (Lawson–Hanson active-set
-    algorithm [1]_).
+    algorithm [1]_). Parameters with a zero column of `A` are set to zero. If the iteration
+    limit is reached, the problem is solved with quadprog instead.
 
     Parameters
     ----------
@@ -1678,6 +1691,14 @@ def scipynnls(AtA, Atb):
     """
     AtA = np.asarray(AtA, dtype=float)
     Atb = np.asarray(Atb, dtype=float)
+    # A zero column of A does not affect the objective. Left in, it would get an arbitrary
+    # value from the rounding errors of the factorization below.
+    zero = np.diag(AtA)==0
+    if np.any(zero):
+        x = np.zeros(len(Atb))
+        if not np.all(zero):
+            x[~zero] = scipynnls(AtA[np.ix_(~zero,~zero)], Atb[~zero])
+        return x
     # Scale to unit diagonal (x = D z, D > 0, so z >= 0 <=> x >= 0)
     G, s = _equilibrate(AtA)
     h = s*Atb
@@ -1685,7 +1706,7 @@ def scipynnls(AtA, Atb):
         R = scipy.linalg.cholesky(G, lower=False, check_finite=False)
         d = scipy.linalg.solve_triangular(R, h, trans='T', check_finite=False)
     except np.linalg.LinAlgError:
-        # Singular AtA (e.g. a zero column): G = Rᵀ R with R = √Λ Vᵀ on its range
+        # Singular AtA (e.g. collinear columns): G = Rᵀ R with R = √Λ Vᵀ on its range
         w, V = np.linalg.eigh(G)
         keep = w > len(w)*np.finfo(float).eps*np.max(np.abs(w))
         sqw = np.sqrt(w[keep])

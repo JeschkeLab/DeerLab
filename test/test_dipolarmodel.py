@@ -1022,3 +1022,13 @@ def test_location_bounds_keep_tighter_bounds():
     assert Vmodel.mean2.lb == 2 and Vmodel.mean2.ub == 3
     assert Vmodel.mean2.par0 == 3
 # ======================================================================
+
+# ======================================================================
+def test_fit_rejects_snlls_settings(V1path):
+    "Check that fit rejects the snlls arguments it sets itself"
+    Vmodel = dipolarmodel(t,r,Bmodel=bg_hom3d,npathways=1)
+    with raises(TypeError, match='extrapenalty'):
+        fit(Vmodel,V1path,extrapenalty=lambda nonlin,lin: lin)
+    with raises(TypeError, match='jacobian'):
+        fit(Vmodel,V1path,jacobian='2-point')
+# ======================================================================

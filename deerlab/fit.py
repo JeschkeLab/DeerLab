@@ -433,6 +433,10 @@ def _prepare_fit(model_, y, *constants, par0=None, penalties=None, noiselvl=None
     with the set-up, in particular ``fitfcn(y)``, which fits the dataset(s) ``y`` (including the
     penalty-weight search) with the solve settings in ``solve_settings``.
     """
+    # Set by fit itself (custom penalties are passed with `penalties`)
+    for key in ('extrapenalty','jacobian'):
+        if key in kwargs:
+            raise TypeError(f"fit() got an unexpected keyword argument '{key}'")
     if not isinstance(model_,Model):
         raise TypeError('The input model must be a valid deerlab.Model object.')
     else:
