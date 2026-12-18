@@ -1,12 +1,15 @@
 from deerlab.dipolarkernel import dipolarkernel
 from deerlab.utils import ovl
 import numpy as np
+import warnings
+from copy import deepcopy
 from deerlab.model import Model, link, relate
 from deerlab.fit import fit
 from deerlab.dipolarmodel import ExperimentInfo,dipolarpenalty, dipolarmodel, ex_4pdeer, ex_3pdeer,ex_fwd5pdeer, ex_rev5pdeer, ex_sifter, ex_ridme, ex_dqc
 from deerlab import dd_gauss,dd_gauss2,dd_gauss3,bg_hom3d,bg_exp,UQResult,whitegaussnoise
 from deerlab.utils import assert_docstring
 from pytest import fixture, raises 
+import pytest
 
 # ======================================================================
 def test_type(): 
@@ -457,7 +460,7 @@ def test_fit_parametric_zero_amplitude_column():
     V = dipolarmodel(t, r, experiment=experiment)(mod=0.35, reftime=0, conc=30, P=P) + whitegaussnoise(t, 0.01, seed=1)
     Vmodel = dipolarmodel(t, r, Pmodel=dd_gauss2, experiment=experiment)
     # The second Gaussian starts outside the distance range, so its amplitude column is exactly zero
-    Vmodel.mean2.set(par0=15)
+    Vmodel.mean2.set(ub=20, par0=15)
     Vmodel.std2.set(par0=0.05)
     result = fit(Vmodel, V)
     assert np.isfinite(result.cost)
@@ -918,4 +921,92 @@ def test_link_records_linked_names_dipolar():
     Vmodel = link(dipolarmodel(tdeer,r,dd_gauss,bg_hom3d,experiment=experiment), lam=['lam1','lam2'])
     assert Vmodel.lam.linked == ('lam1','lam2')
     assert Vmodel.Bmodel.lam.linked == ('lam1','lam2')
+# ======================================================================
+
+# ======================================================================
+def _bimodal_long_trace(scale=1):
+    "Long two-Gaussian trace on which fits with qp or fnnls switched the second Gaussian off before the amplitude floor"
+    t = np.arange(0.1, 5.8, step=0.012)
+    r = np.linspace(2, 6, 150)
+    experiment = ex_4pdeer(0.3, 6.0, pathways=[1])
+    r_true = np.linspace(1.5, 6.5, 300)
+    P = np.interp(r, r_true, dd_gauss2(r_true, mean1=3.2, std1=0.25, mean2=4.2, std2=0.35, amp1=0.6, amp2=0.4))
+    V = dipolarmodel(t, r, experiment=experiment)(mod=0.35, reftime=0.3, conc=30, P=P)
+    V = V/np.max(V) + whitegaussnoise(t, 0.02, seed=1)
+    return t, r, experiment, P, scale*V
+
+@pytest.mark.parametrize('nnlsSolver', ['qp', 'fnnls'])
+def test_amplitude_floor_keeps_components(nnlsSolver):
+    "Check that the lower bound on the amplitudes keeps both Gaussians of dd_gauss2 in the fit"
+    t, r, experiment, P, V = _bimodal_long_trace()
+    Vmodel = dipolarmodel(t, r, Pmodel=dd_gauss2, experiment=experiment)
+    overlap = lambda result: ovl(result.evaluate(dd_gauss2, r)/np.trapezoid(result.evaluate(dd_gauss2, r), r), P/np.trapezoid(P, r))
+
+    result = fit(Vmodel, V, nnlsSolver=nnlsSolver)
+    assert min(result.amp1, result.amp2) > 0.1*max(result.amp1, result.amp2)
+    assert overlap(result) > 0.9
+# ======================================================================
+
+# ======================================================================
+def test_amplitude_floor_scale_invariant():
+    "Check that the amplitude floor follows the scale of the data"
+    t, r, experiment, _, V = _bimodal_long_trace()
+    Vmodel = dipolarmodel(t, r, Pmodel=dd_gauss2, experiment=experiment)
+    P1 = fit(Vmodel, V, nnlsSolver='qp').evaluate(dd_gauss2, r)
+    P2 = fit(Vmodel, 1000*V, nnlsSolver='qp').evaluate(dd_gauss2, r)
+    assert np.allclose(P2/np.trapezoid(P2, r), P1/np.trapezoid(P1, r), rtol=1e-4, atol=1e-6)
+# ======================================================================
+
+# ======================================================================
+def test_amplitude_floor_warning():
+    "Check that an amplitude ending at its lower bound gives a warning"
+    x = np.linspace(0, 10, 100)
+    # The second component is not in the data, which want a negative amplitude for it
+    model = Model(lambda k: np.stack([np.exp(-k*x), x/10]).T)
+    model.k.set(lb=0.01, ub=10, par0=1)
+    model.addlinear('amp1', lb=0)
+    model.addlinear('amp2', lb=0)
+    y = np.exp(-0.5*x) - 0.05*x/10 + whitegaussnoise(x, 0.01, seed=1)
+    with pytest.warns(UserWarning, match='amp2'):
+        fit(model, y)
+# ======================================================================
+
+# ======================================================================
+def test_amplitude_floor_inverted_data():
+    "Check that data without a positive scale get no amplitude floor, and no warnings"
+    t, r, experiment, _, V = _bimodal_long_trace()
+    Vmodel = dipolarmodel(t, r, Pmodel=dd_gauss2, experiment=experiment)
+    with warnings.catch_warnings():
+        warnings.filterwarnings('error', message='The amplitude')
+        warnings.filterwarnings('error', category=RuntimeWarning)
+        result = fit(Vmodel, -V)
+    assert result.amp1 >= 0 and result.amp2 >= 0
+    # R² is undefined for the constant fit
+    assert np.isnan(result.stats['R2'])
+# ======================================================================
+
+# ======================================================================
+def test_location_bounds_follow_r():
+    "Check that the location parameters of a parametric distribution are bounded to the distance axis"
+    t = np.linspace(0, 3, 50)
+    r = np.linspace(2, 6, 60)
+    Vmodel = dipolarmodel(t, r, Pmodel=dd_gauss3)
+    for name in ['mean1', 'mean2', 'mean3']:
+        assert getattr(Vmodel, name).lb == 2 and getattr(Vmodel, name).ub == 6
+    # Other parameters and the built-in model are unchanged
+    assert Vmodel.std1.lb == dd_gauss3.std1.lb and Vmodel.std1.ub == dd_gauss3.std1.ub
+    assert dd_gauss3.mean1.lb == 1 and dd_gauss3.mean1.ub == 20
+# ======================================================================
+
+# ======================================================================
+def test_location_bounds_keep_tighter_bounds():
+    "Check that tighter user bounds on a location parameter are kept, and start values move onto r"
+    t = np.linspace(0, 3, 50)
+    r = np.linspace(2, 3, 60)
+    Pmodel = deepcopy(dd_gauss2)
+    Pmodel.mean1.set(lb=2.2, ub=2.8)
+    Vmodel = dipolarmodel(t, r, Pmodel=Pmodel)
+    assert Vmodel.mean1.lb == 2.2 and Vmodel.mean1.ub == 2.8
+    assert Vmodel.mean2.lb == 2 and Vmodel.mean2.ub == 3
+    assert Vmodel.mean2.par0 == 3
 # ======================================================================
