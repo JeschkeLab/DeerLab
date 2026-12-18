@@ -1,6 +1,7 @@
 from deerlab.dipolarkernel import dipolarkernel
 from deerlab.utils import ovl
 import numpy as np
+from copy import deepcopy
 from deerlab.model import Model, link, relate
 from deerlab.fit import fit
 from deerlab.dipolarmodel import ExperimentInfo,dipolarpenalty, dipolarmodel, ex_4pdeer, ex_3pdeer,ex_fwd5pdeer, ex_rev5pdeer, ex_sifter, ex_ridme, ex_dqc
@@ -458,7 +459,7 @@ def test_fit_parametric_zero_amplitude_column():
     V = dipolarmodel(t, r, experiment=experiment)(mod=0.35, reftime=0, conc=30, P=P) + whitegaussnoise(t, 0.01, seed=1)
     Vmodel = dipolarmodel(t, r, Pmodel=dd_gauss2, experiment=experiment)
     # The second Gaussian starts outside the distance range, so its amplitude column is exactly zero
-    Vmodel.mean2.set(par0=15)
+    Vmodel.mean2.set(ub=20, par0=15)
     Vmodel.std2.set(par0=0.05)
     result = fit(Vmodel, V)
     assert np.isfinite(result.cost)
@@ -967,4 +968,30 @@ def test_amplitude_floor_warning():
     y = np.exp(-0.5*x) - 0.05*x/10 + whitegaussnoise(x, 0.01, seed=1)
     with pytest.warns(UserWarning, match='amp2'):
         fit(model, y)
+# ======================================================================
+
+# ======================================================================
+def test_location_bounds_follow_r():
+    "Check that the location parameters of a parametric distribution are bounded to the distance axis"
+    t = np.linspace(0, 3, 50)
+    r = np.linspace(2, 6, 60)
+    Vmodel = dipolarmodel(t, r, Pmodel=dd_gauss3)
+    for name in ['mean1', 'mean2', 'mean3']:
+        assert getattr(Vmodel, name).lb == 2 and getattr(Vmodel, name).ub == 6
+    # Other parameters and the built-in model are unchanged
+    assert Vmodel.std1.lb == dd_gauss3.std1.lb and Vmodel.std1.ub == dd_gauss3.std1.ub
+    assert dd_gauss3.mean1.lb == 1 and dd_gauss3.mean1.ub == 20
+# ======================================================================
+
+# ======================================================================
+def test_location_bounds_keep_tighter_bounds():
+    "Check that tighter user bounds on a location parameter are kept, and start values move onto r"
+    t = np.linspace(0, 3, 50)
+    r = np.linspace(2, 3, 60)
+    Pmodel = deepcopy(dd_gauss2)
+    Pmodel.mean1.set(lb=2.2, ub=2.8)
+    Vmodel = dipolarmodel(t, r, Pmodel=Pmodel)
+    assert Vmodel.mean1.lb == 2.2 and Vmodel.mean1.ub == 2.8
+    assert Vmodel.mean2.lb == 2 and Vmodel.mean2.ub == 3
+    assert Vmodel.mean2.par0 == 3
 # ======================================================================
