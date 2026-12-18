@@ -562,3 +562,19 @@ def test_frozen_linear_with_regularization():
     assert np.all(fit.linUncert.std[r>6] == 0)
     assert np.all(fit.linUncert.std[r<=6] > 0)
 # ======================================================================
+
+def test_linear_dof_collinear_columns():
+    "Check that numerically collinear columns of the design matrix count once in the degrees of freedom"
+
+    rng = np.random.default_rng(1)
+    A = rng.normal(size=(50,3))
+    # Fourth column equal to the first one up to rounding
+    Acol = np.column_stack([A, A[:,0]*(1+1e-12)])
+    y = A@np.array([1,2,3]) + whitegaussnoise(np.arange(50),0.1,seed=1)
+
+    fit = snlls(y, Acol, reg=False, noiselvl=0.1)
+    reduced = snlls(y, A, reg=False, noiselvl=0.1)
+
+    assert np.isclose(fit.stats['chi2red'], reduced.stats['chi2red'])
+    assert np.isclose(fit.stats['aic'], reduced.stats['aic'])
+# ======================================================================

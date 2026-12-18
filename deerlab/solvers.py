@@ -11,6 +11,7 @@ from deerlab.classes import UQResult
 from deerlab.fitresult import FitResult
 from deerlab.blasthreads import limit_blas_threads
 from deerlab.utils import multistarts, _hccm_factor, parse_multidatasets, goodness_of_fit, Jacobian
+from deerlab.selregparam import _influence_quantities
 import time
 
 # Optional NNLS solver packages. cvxopt bundles its own BLAS library (e.g. OpenBLAS on Windows):
@@ -899,19 +900,17 @@ class SNLLSProblem:
             Effective number of linear parameters
             -------------------------------------
             Trace of the hat matrix H = Aw (Aw^T Aw + alpha^2 L^T L)^-1 Aw^T of the (regularized)
-            linear problem, with Aw the weighted design matrix. Computed as trace((AtAreg)^-1 Aw^T Aw).
+            linear problem, with Aw the weighted design matrix. Computed as in the selection of the
+            regularization parameter, which also handles a numerically singular Aw^T Aw + alpha^2 L^T L.
             Only needed at the solution, for the goodness-of-fit statistics.
             """
             if Nlin_notfrozen==0:
                 return 0
             Ared = A[:,~lin_frozen]
-            AtAreg, _ = _lsqcomponents(y[mask], Ared[mask,:], L, alpha, weights=weights[mask])
+            AtA, _ = _lsqcomponents(y[mask], Ared[mask,:], None, 0, weights=weights[mask])
+            AtAreg = AtA + alpha**2*(L.T@L) if L is not None else AtA
             Aw = weights[mask,np.newaxis]*Ared[mask,:]
-            AtA = Aw.T@Aw
-            try:
-                Ndof = np.trace(np.linalg.solve(AtAreg,AtA))
-            except np.linalg.LinAlgError:
-                Ndof = np.trace(np.linalg.pinv(AtAreg)@AtA)
+            Ndof = _influence_quantities(AtA, AtAreg, Aw)[0]
             return np.maximum(0,Ndof)
         #===========================================================================
 
